@@ -29,7 +29,7 @@ output "cur_export_bucket_name" {
 }
 
 output "cur_export_name" {
-  description = "CUR 2.0 export name. The data lands under <prefix>/<name>/ in the export bucket."
+  description = "CUR 2.0 export name. The data lands under `<prefix>/<name>/` in the export bucket."
   value       = var.enable_cur_export ? local.cur_export_name : null
 }
 

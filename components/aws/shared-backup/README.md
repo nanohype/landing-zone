@@ -70,3 +70,28 @@ Standing up central backup is a multi-account act:
 Until the backup account and vault exist, the composed ARN still lands on every
 plan rule as a `copy_action`; apply fails loudly against a missing vault rather
 than silently omitting the durable copy.
+
+## Inputs and outputs
+
+<!-- BEGIN_TF_DOCS -->
+### Inputs
+
+| Name | Description | Type | Default | Required |
+| ---- | ----------- | ---- | ------- | :------: |
+| environment | Environment name (development, staging, production) | `string` | n/a | yes |
+| organization\_id | The AWS Organizations id (o-xxxxxxxxxx) that scopes cross-account copy into this vault.<br/>Both the vault access policy and the vault CMK policy admit a wildcard principal bounded<br/>by aws:PrincipalOrgID = this value, so exactly the accounts in this organization — and no<br/>external account — can copy recovery points into the central vault. | `string` | n/a | yes |
+| region | AWS region — the DR region this central vault is placed in. | `string` | n/a | yes |
+| team | Owning team for this component | `string` | n/a | yes |
+| kms\_deletion\_window | KMS key deletion window in days | `number` | `30` | no |
+| max\_retention\_days | Maximum retention the governance-locked vault enforces. A copy job with a longer lifecycle is rejected. Bounds how long a recovery point can be pinned in the central vault. | `number` | `365` | no |
+| min\_retention\_days | Minimum retention the governance-locked vault enforces. A copy job with a shorter lifecycle is rejected. 1 day matches the workload plans' fast-restore tier; raise per environment. | `number` | `1` | no |
+| tags | Additional tags | `map(string)` | `{}` | no |
+
+### Outputs
+
+| Name | Description |
+| ---- | ----------- |
+| central\_kms\_key\_arn | ARN of the multi-region CMK the central vault is encrypted with. A recovery region's replica of this key decrypts a cross-region restore. |
+| central\_vault\_arn | ARN of the central backup vault. Workload backup components target this as their copy\_action destination. |
+| central\_vault\_name | Name of the central backup vault. |
+<!-- END_TF_DOCS -->

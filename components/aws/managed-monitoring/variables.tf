@@ -83,7 +83,7 @@ variable "amp_alert_sns_topic_arn" {
     amp_alert_rules_enabled is set.
 
     Wire it to a severity topic the observability component publishes — it writes
-    each tier's ARN to /eks-agent-platform/<cluster>/observability/alerts_<severity>_topic_arn,
+    each tier's ARN to `/eks-agent-platform/<cluster>/observability/alerts_<severity>_topic_arn`,
     and exports the same set as sns_topic_arns.
   EOT
   type        = string

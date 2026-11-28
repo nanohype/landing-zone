@@ -174,3 +174,36 @@ route), per-AZ NAT, the in-between `nat_gateways` rejection, the CIDR-overlaps-s
 contract check in both directions (egress inside the supernet, and the reverse — a supernet
 nested inside a wider egress CIDR), and a malformed `spoke_supernet_cidr` rejected by variable
 validation.
+
+## Inputs and outputs
+
+<!-- BEGIN_TF_DOCS -->
+### Inputs
+
+| Name | Description | Type | Default | Required |
+| ---- | ----------- | ---- | ------- | :------: |
+| environment | Environment name (development, staging, production, hub) | `string` | n/a | yes |
+| region | AWS region | `string` | n/a | yes |
+| team | Owning team for this component | `string` | n/a | yes |
+| transit\_gateway\_id | The org transit gateway this egress hub attaches to. Owned by org-networking (management<br/>account) and RAM-shared to this account; the hub attaches its NAT-facing private subnets<br/>to it. The static 0.0.0.0/0 route that steers every spoke's default egress at this<br/>attachment is created by org-networking (the TGW owner) — a TGW participant cannot write<br/>the owner's route tables (see README). | `string` | n/a | yes |
+| availability\_zone\_ids | Optional allowlist of availability zone IDs (use1-az1, not us-east-1a), in preference<br/>order. Empty (the default) keeps the first max\_azs zones the region returns, by name. Set,<br/>the subnets are built in its first max\_azs IDs, in order, and subnet i sits in the i-th.<br/>An ID names the same physical zone in every account while a zone name is remapped per<br/>account, so pinning the same IDs on the network-owner and workload VPCs lands them in the<br/>same zones, and a zone AWS adds to the region later never joins the set on its own. For<br/>an EKS VPC in us-east-1, leave use1-az3 out: EKS does not accept it for control-plane<br/>subnets. Setting this on an already-applied VPC can move its subnets — review the plan. | `list(string)` | `[]` | no |
+| egress\_vpc\_cidr | CIDR block for the egress hub VPC. This is dedicated infrastructure address space, NOT<br/>workload space — it must sit OUTSIDE the org workload supernet (spoke\_supernet\_cidr) so<br/>it never overlaps a spoke drawn from the org IPAM pools, which would break transit<br/>gateway routing. Carrier-grade NAT space (100.64.0.0/10, RFC 6598) is the recommended<br/>home; a /24 is plenty for an egress hub (a handful of NAT gateways and TGW-attachment<br/>ENIs). Subnets are carved to /28 regardless of the base size. | `string` | `"100.64.0.0/24"` | no |
+| enable\_flow\_logs | Enable VPC flow logs to CloudWatch for the egress hub (egress traffic visibility). | `bool` | `false` | no |
+| max\_azs | Maximum number of availability zones to spread the egress subnets across | `number` | `3` | no |
+| nat\_gateways | Number of NAT gateways for internet egress. Must be either 1 (a single shared NAT<br/>gateway — lowest cost, no per-AZ redundancy) or max\_azs (one NAT gateway per zone — full<br/>HA). An in-between count is not supported: the VPC module ties NAT-gateway count to<br/>subnet count, so it builds one shared NAT or one per AZ, never an arbitrary number. A<br/>central egress hub typically wants per-AZ NAT for HA. The value equals the number of NAT<br/>gateways actually deployed. | `number` | `1` | no |
+| spoke\_supernet\_cidr | The org workload supernet every spoke VPC is drawn from — org-networking's IPAM<br/>top-level CIDR (10.0.0.0/8 by default). The egress hub adds a return route for this<br/>range (spoke\_supernet\_cidr -> TGW) to its public route tables so NAT-translated return<br/>traffic finds its way back to the originating spoke through the transit gateway. It also<br/>bounds the egress\_vpc\_cidr non-overlap check (see checks.tf). | `string` | `"10.0.0.0/8"` | no |
+| tags | Additional tags | `map(string)` | `{}` | no |
+
+### Outputs
+
+| Name | Description |
+| ---- | ----------- |
+| nat\_gateway\_ids | NAT Gateway IDs (one shared, or one per AZ, per nat\_gateways). |
+| private\_subnet\_ids | NAT-facing private subnet IDs — the TGW attachment lives here; their default route is NAT. |
+| public\_route\_table\_ids | Public route table IDs — they carry the spoke-supernet return route to the TGW alongside the default internet-gateway route. |
+| public\_subnet\_ids | Public subnet IDs — they hold the NAT gateways and the internet gateway path. |
+| spoke\_supernet\_cidr | The workload supernet the public route tables return to the TGW — the exact destination the smoke test asserts a TGW-bound return route exists for. |
+| tgw\_attachment\_id | The TGW VPC attachment ID of the egress hub. Feed this into org-networking's egress\_tgw\_attachment\_id so the TGW owner can point the static 0.0.0.0/0 route at it — a TGW participant cannot write that route itself. |
+| vpc\_cidr | The dedicated CIDR block of the egress hub VPC. |
+| vpc\_id | The ID of the egress hub VPC. |
+<!-- END_TF_DOCS -->

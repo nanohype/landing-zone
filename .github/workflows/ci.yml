@@ -1136,6 +1136,31 @@ jobs:
         run: python3 scripts/provider-vulns.py
       - run: python3 scripts/provider-vulns.py --self-test
 
+  # Every component's README carries its inputs and outputs between the
+  # BEGIN_TF_DOCS markers, rendered by terraform-docs from its variables.tf and
+  # outputs.tf. A description changed in one and not the other is what this
+  # refuses: the reference a reader opens says what the component accepts.
+  # scripts/component-docs.sh runs only the version installed here.
+  component-docs:
+    name: Component READMEs Match Their Variables
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: "1.27"
+          cache: false
+      # go install's module download has no deadline flag of its own.
+      - name: Install terraform-docs
+        run: |
+          timeout 5m go install github.com/terraform-docs/terraform-docs@v0.25.1
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Check every component README
+        run: scripts/component-docs.sh --check
+
   # The staging and production plan roles trust the `drift` GitHub Environment,
   # whose deployment-branch policy admits main only, and that environment holds
   # DRIFT_PLAN_ROLE_ARNS, every account's id. A branch policy admits by ref, so
@@ -1516,6 +1541,7 @@ jobs:
         documented-oidc-trust,
         state-key-docs,
         provider-vulns,
+        component-docs,
         drift-workflow,
         region-consistency,
         gate-controls,

@@ -55,3 +55,26 @@ metric stores, one central Grafana) is a separate concern (see
 
 Until the shared-services account exists, workload `observability` runs in create mode — its own
 local topics, the shape before central alarm delivery is stood up.
+
+## Inputs and outputs
+
+<!-- BEGIN_TF_DOCS -->
+### Inputs
+
+| Name | Description | Type | Default | Required |
+| ---- | ----------- | ---- | ------- | :------: |
+| environment | Environment name — for this fleet-wide component, the token of the shared-services instance (e.g. shared). Used in the SSM discovery paths and tags. | `string` | n/a | yes |
+| organization\_id | The AWS Organizations id (o-xxxxxxxxxx) that scopes cross-account alarm publishing. The<br/>topic policies and the alert CMK admit the CloudWatch service principal under an<br/>aws:SourceOrgID condition equal to this value, so exactly the accounts in this org — and no<br/>external account — can publish alarms to the central topics, with no per-account grant to<br/>maintain as the fleet grows. | `string` | n/a | yes |
+| region | AWS region | `string` | n/a | yes |
+| team | Owning team for this component | `string` | n/a | yes |
+| alert\_email\_endpoints | Fleet on-call email addresses subscribed to the critical and warning topics. Empty leaves the topics unsubscribed (wire a pager/ChatOps integration out of band). | `list(string)` | `[]` | no |
+| name\_prefix | Prefix for the fleet-wide resource names (topics, key alias). Fleet-wide, not per-environment — one topic set serves the whole fleet. | `string` | `"platform"` | no |
+| tags | Additional tags | `map(string)` | `{}` | no |
+
+### Outputs
+
+| Name | Description |
+| ---- | ----------- |
+| alert\_kms\_key\_arn | ARN of the org-scoped CMK the central alert topics are encrypted with. |
+| sns\_topic\_arns | Map of central alert topic ARNs by severity (critical / warning / info). Workload observability adopts these as its alarm actions, matching the shape observability's own sns\_topic\_arns output carries in create mode. |
+<!-- END_TF_DOCS -->

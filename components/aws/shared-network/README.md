@@ -186,3 +186,47 @@ local-NAT owner VPC (endpoints + role tags + RAM share), the centralized-egress 
 NAT gateways + TGW default route), both contract-check violations (dropped endpoints, empty
 consumers), the IPAM carving-base pin holding across a day-2 preview shift, and the netmask
 range guard.
+
+## Inputs and outputs
+
+<!-- BEGIN_TF_DOCS -->
+### Inputs
+
+| Name | Description | Type | Default | Required |
+| ---- | ----------- | ---- | ------- | :------: |
+| environment | Environment name (development, staging, production) | `string` | n/a | yes |
+| region | AWS region | `string` | n/a | yes |
+| team | Owning team for this component | `string` | n/a | yes |
+| availability\_zone\_ids | Optional allowlist of availability zone IDs (use1-az1, not us-east-1a), in preference<br/>order. Empty (the default) keeps the first max\_azs zones the region returns, by name. Set,<br/>the subnets are built in its first max\_azs IDs, in order, and subnet i sits in the i-th.<br/>An ID names the same physical zone in every account while a zone name is remapped per<br/>account, so pinning the same IDs on the network-owner and workload VPCs lands them in the<br/>same zones, and a zone AWS adds to the region later never joins the set on its own. For<br/>an EKS VPC in us-east-1, leave use1-az3 out: EKS does not accept it for control-plane<br/>subnets. Setting this on an already-applied VPC can move its subnets — review the plan. | `list(string)` | `[]` | no |
+| centralized\_egress | Route private egress through the transit gateway to a central egress VPC instead of a<br/>local NAT gateway. false (default) = local NAT. true = zero NAT gateways; the private<br/>default route (0.0.0.0/0) points at the TGW, where an egress-network hub carries the<br/>traffic to the internet. Requires transit\_gateway\_id. | `bool` | `false` | no |
+| consumer\_account\_ids | Workload account IDs the shared subnets are RAM-shared to. Each adopting account runs<br/>the network component in adopt mode against these subnets and a cluster with<br/>stamp\_subnet\_tags = false. Empty by default; a real share is a per-engagement<br/>activation. The owner-side contract check fails plan-time validation when this is empty. | `list(string)` | `[]` | no |
+| enable\_eks\_interface\_endpoint | Create the EKS API interface endpoint (private DNS for `eks.<region>.amazonaws.com`).<br/>Keep enabled for a normal cluster VPC. Set FALSE only when the shared VPC also hosts a<br/>provisioning hub that must resolve the IRSA OIDC issuer `oidc.eks.<region>.amazonaws.com`<br/>from inside the VPC (the EKS-API endpoint's private DNS would otherwise shadow it). | `bool` | `true` | no |
+| enable\_flow\_logs | Enable VPC flow logs to CloudWatch for the shared VPC (the owner logs the shared VPC on behalf of every adopting account). | `bool` | `false` | no |
+| enable\_vpc\_endpoints | Build the private endpoint set an adopting EKS cluster needs (S3 gateway + the interface endpoints). Owner-run: the adopting workload account cannot build endpoints in a VPC it does not own. | `bool` | `true` | no |
+| ipam\_netmask\_length | Netmask length of the VPC CIDR to allocate from the IPAM pool (e.g. 16 for a /16). | `number` | `16` | no |
+| ipam\_pool\_id | IPAM pool the shared VPC CIDR is drawn from. Empty (default) = discover the org env<br/>sub-pool automatically by its tag (`org-ipam-<environment>`, the tag org-networking<br/>stamps on each env sub-pool) via data.aws\_vpc\_ipam\_pools. Set it explicitly to pin a<br/>specific pool — the escape hatch for when the RAM-shared pool is not tag-discoverable<br/>from this account. Cross-account, the discovered/pinned pool is the org IPAM env<br/>sub-pool shared in over RAM from the management account. | `string` | `""` | no |
+| max\_azs | Maximum number of availability zones to spread subnets across | `number` | `3` | no |
+| nat\_gateways | Number of NAT gateways for local egress. Must be either 1 (a single shared NAT gateway —<br/>lowest cost, no per-AZ redundancy) or max\_azs (one NAT gateway per zone — full HA). An<br/>in-between count is not supported: the VPC module ties NAT-gateway count to subnet count,<br/>so it builds one shared NAT or one per AZ, never an arbitrary number. Ignored under<br/>centralized\_egress (0 NAT gateways). The value equals the number of NAT gateways actually<br/>deployed. | `number` | `1` | no |
+| share\_public\_subnets | RAM-share the public subnets too (for internet-facing load balancers in adopting clusters). Private subnets are always shared; public is opt-in. | `bool` | `false` | no |
+| tags | Additional tags | `map(string)` | `{}` | no |
+| transit\_gateway\_id | Transit gateway the shared VPC attaches to. Empty (default) = no attachment, local NAT<br/>egress only. When set, a TGW VPC attachment is placed on the private subnets and a<br/>10.0.0.0/8 route to the TGW is added to every private route table so the shared VPC<br/>reaches the rest of the org's address space. Required when centralized\_egress = true. | `string` | `""` | no |
+
+### Outputs
+
+| Name | Description |
+| ---- | ----------- |
+| consumer\_account\_ids | The workload account IDs the shared subnets are RAM-shared to. |
+| ipam\_pool\_id | The IPAM pool the shared VPC CIDR was drawn from (the explicit override, or the tag-discovered org env sub-pool). |
+| nat\_gateway\_ids | NAT Gateway IDs (empty under centralized\_egress). |
+| private\_route\_table\_ids | Private route table IDs — not 1:1 with subnets (they collapse to a shared table when nat\_gateways = 1). Consumers must de-duplicate before assuming a per-subnet relationship. |
+| private\_subnet\_az\_ids | AWS AZ IDs (e.g. use1-az1) of the private subnets, in the same order as private\_subnet\_ids. Cross-account-stable — this is the field a consumer keys on, not private\_subnet\_azs (names). |
+| private\_subnet\_azs | Availability zone NAMES of the private subnets, in the same order as private\_subnet\_ids. Same-account readability only — names map to different physical zones per account, so cross-account consumers must use private\_subnet\_az\_ids. |
+| private\_subnet\_ids | Private subnet IDs — the always-shared tier. A consuming account feeds these into the network component's adopt\_private\_subnet\_ids. |
+| public\_subnet\_az\_ids | AWS AZ IDs (e.g. use1-az1) of the public subnets, in the same order as public\_subnet\_ids. Cross-account-stable, unlike the AZ names. |
+| public\_subnet\_ids | Public subnet IDs — shared only when share\_public\_subnets is set. A consuming account feeds these into adopt\_public\_subnet\_ids for internet-facing load balancers. |
+| ram\_share\_arn | ARN of the RAM resource share carrying the shared subnets (null when consumer\_account\_ids is empty). |
+| subnet\_role\_tags | The ELB role tags stamped on the shared subnets. Deliberately carries no `kubernetes.io/cluster/<cluster>` ownership tag — a shared VPC is bound to no single cluster, and cross-account consumers select subnets by explicit ID. |
+| vpc\_cidr\_block | The IPAM-allocated CIDR block of the shared VPC |
+| vpc\_endpoints\_sg\_id | Security group ID for the shared-VPC interface endpoints (null when enable\_vpc\_endpoints is false). |
+| vpc\_id | The ID of the shared VPC. A consuming workload account feeds this into the network component's adopt\_vpc\_id. |
+<!-- END_TF_DOCS -->
