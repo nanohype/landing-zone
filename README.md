@@ -118,8 +118,11 @@ task apply ACCOUNT=workload-development REGION=us-east-1 ENVIRONMENT=development
 ## Task Targets
 
 ```
+task check           Run the pre-push sequence (formatting, README blocks, validation, lint, tests, gates)
 task fmt              Format all OpenTofu files
 task fmt:check        Check formatting without modifying files
+task docs             Regenerate every component README's inputs and outputs block
+task docs:check       Fail if a component README's block differs from what terraform-docs renders
 task validate         Validate all components
 task lint             Run TFLint on all components
 task plan             Plan for ACCOUNT/REGION/ENVIRONMENT/COMPONENT
@@ -134,7 +137,7 @@ Five GitHub Actions workflows, all authenticating via AWS OIDC with no long-live
 
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
-| `ci.yml` | PR / push | placeholders, fmt, validate, tofu test, tflint, checkov, terragrunt evaluate, mock-outputs + smoke-outputs cross-checks, plan (per-leaf matrix, `workload-development` only) |
+| `ci.yml` | PR / push | placeholders, fmt, component README blocks, validate, tofu test, tflint, checkov, terragrunt evaluate, mock-outputs + smoke-outputs cross-checks, plan (per-leaf matrix, `workload-development` only) |
 | `deploy.yml` | Manual | Plan one component, or all of them; an apply applies exactly the saved plan once its environment admits it |
 | `destroy.yml` | Manual | Development/staging only, requires confirmation |
 | `drift.yml` | Scheduled, off until armed | Weekday production + staging drift detection, creates GitHub issues. Turned off in the repository's Actions settings until the first account's plan role is recorded ([arming](docs/operations.md#arming-drift-detection-one-plan-role-per-account)) |

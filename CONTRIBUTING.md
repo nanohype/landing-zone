@@ -9,7 +9,7 @@ Complete the [Onboarding Guide](docs/onboarding.md) first -- tool installation, 
 ## Development Workflow
 
 1. **Branch** -- create a feature branch from `main`
-2. **Validate locally** -- `task check` (formatting, validation, lint, the `tofu test` suites, every gate under `scripts/` with its self-test, the gates' coverage floor, and the credential-less render of every leaf)
+2. **Validate locally** -- `task check` (formatting, the component READMEs' generated blocks, validation, lint, the `tofu test` suites, every gate under `scripts/` with its self-test, the gates' coverage floor, and the credential-less render of every leaf)
 3. **Plan against development** -- `task plan ACCOUNT=workload-development REGION=us-east-1 ENVIRONMENT=development COMPONENT=<name>`
 4. **Open a PR** -- CI runs fmt, validate (per-component matrix), tflint, checkov, and the plan matrix (`workload-development` leaves only)
 5. **Review** -- get approval, verify plan output in CI
@@ -22,6 +22,7 @@ Complete the [Onboarding Guide](docs/onboarding.md) first -- tool installation, 
    - `variables.tf` -- inputs (all must have `description`, enforced by tflint)
    - `outputs.tf` -- outputs (all must have `description`, enforced by tflint)
    - `versions.tf` -- `required_version` and `required_providers`
+   - `README.md` -- what the component is for, in prose. `task docs` adds its inputs and outputs, generated from `variables.tf` and `outputs.tf` (step 10)
 
 2. Use snake_case for all resource names and variables (enforced by tflint `terraform_naming_convention`).
 
@@ -72,8 +73,8 @@ Complete the [Onboarding Guide](docs/onboarding.md) first -- tool installation, 
    credentials. Assert what the component composes — names, policy statements,
    variable validations — locating statements by `Sid` rather than by position.
 
-10. Run `task check` — formatting, validation, lint, the `tofu test` suites, and
-    every gate under `scripts/`. CI runs all of it, and also checkov and zizmor, the
+10. Run `task docs`, then `task check` — formatting, the README blocks, validation,
+    lint, the `tofu test` suites, and every gate under `scripts/`. CI runs all of it, and also checkov and zizmor, the
     locked providers' vulnerability scan, the required-inputs check, the PR plan and
     the tenant re-render.
 

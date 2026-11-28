@@ -15,15 +15,16 @@ Plus:
 
 ## Run it
 
-The build interface is [`Taskfile.yaml`](Taskfile.yaml) ([Task](https://taskfile.dev)), not raw `tofu`/`terragrunt`. Prerequisites: OpenTofu >= 1.11.0, Terragrunt, TFLint with the AWS plugin, Python 3, and the AWS CLI for anything that touches an account.
+The build interface is [`Taskfile.yaml`](Taskfile.yaml) ([Task](https://taskfile.dev)), not raw `tofu`/`terragrunt`. Prerequisites: OpenTofu >= 1.11.0, Terragrunt, TFLint with the AWS plugin, Python 3 with coverage.py, terraform-docs at the version ci.yml installs, and the AWS CLI for anything that touches an account.
 
 ```bash
-task check                        # the pre-push sequence: fmt, validate, lint, tofu test, every gate, coverage, leaf render
+task check                        # the pre-push sequence: fmt, README blocks, validate, lint, tofu test, every gate, coverage, leaf render
 task fmt:check                    # formatting only
 task validate                     # tofu init -backend=false + validate, every root
 task lint                         # tflint at --minimum-failure-severity=notice
 task test                         # the tofu test suites
 task gates                        # the semantic gates under scripts/, each its own CI job
+task docs                         # regenerate every component README's inputs and outputs block
 task plan ACCOUNT=workload-development REGION=us-east-1 ENVIRONMENT=development COMPONENT=network
 ```
 
