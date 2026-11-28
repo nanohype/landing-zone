@@ -105,14 +105,18 @@ variable "cilium_version" {
   # `environment In [hub]`, so nothing reconciles the hub's CNI after creation
   # and this default is the only version it will ever run.
   #
-  # Both sides sit at 1.19.6, the newest 1.19 patch, deliberately. Crossing to
-  # 1.20 is a separate decision and has to move both pins in one step; raising
-  # only the ApplicationSet would make a fresh cluster jump 1.19.6 -> 1.20.0
-  # from an install this resource performed, which is the skew this comment
-  # exists to prevent.
+  # Both sides sit at 1.19.6. Crossing to 1.20 is a separate decision and has
+  # to move both pins in one step; raising only the ApplicationSet would make a
+  # fresh cluster jump 1.19.6 -> 1.20.0 from an install this resource
+  # performed, which is the skew this comment exists to prevent.
+  #
+  # Renovate watches the pin through the `# helm-chart` marker on its default,
+  # and renovate.json holds every update to it for approval on the Dependency
+  # Dashboard, so a bump is released by hand together with eks-gitops' rather
+  # than raised here alone.
   description = "Cilium Helm chart version. Keep equal to eks-gitops addons-networking."
   type        = string
-  default     = "1.19.6"
+  default     = "1.19.6" # helm-chart cilium https://helm.cilium.io/
 }
 
 variable "cilium_operator_replicas" {
@@ -124,7 +128,7 @@ variable "cilium_operator_replicas" {
 variable "argocd_chart_version" {
   description = "ArgoCD Helm chart version"
   type        = string
-  default     = "10.2.3"
+  default     = "10.2.3" # helm-chart argo-cd https://argoproj.github.io/argo-helm
 }
 
 variable "argocd_server_replicas" {
@@ -193,7 +197,7 @@ variable "enable_managed_monitoring" {
 
 
 variable "enable_eval_runtime" {
-  description = "Republish the eval-runner IRSA wiring (role ARN + reports bucket) as cluster-Secret annotations, read from the SSM parameters the eks-agent-platform eval-runtime component writes under /eks-agent-platform/<env>/eval-runtime/. Requires that component to have applied first. Default false; the eks-gitops operator ApplicationSet tolerates the annotations being absent (eval simply gets no IRSA), so leave it off on clusters without eval-runtime."
+  description = "Republish the eval-runner reports bucket as the eks-agent-platform/eval-reports-bucket cluster-Secret annotation, read from the SSM parameter the eks-agent-platform eval-runtime component writes under `/eks-agent-platform/<cluster-name>/eval-runtime/`. The eval-runner role is bound by EKS Pod Identity, so no role ARN is republished. Requires that component to have applied first. Default false; the eks-gitops operator ApplicationSet tolerates the annotation being absent, so leave it off on clusters without eval-runtime."
   type        = bool
   default     = false
 }

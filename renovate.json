@@ -118,6 +118,17 @@
       "depNameTemplate": "kubernetes/kubernetes",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v(?<version>[0-9]+\\.[0-9]+)"
+    },
+    {
+      "description": "Helm charts a component installs through a helm_release whose version is a variable, which makes the variable's default the pin: cilium_version and argocd_chart_version in cluster-bootstrap. The terraform manager reads module and provider versions, not variable defaults. Keyed on a `# helm-chart <chart> <repository>` marker naming the chart and repository that helm_release installs from, so the match is one line, which is what makes it checkable.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/(^|/)variables\\.tf$/"
+      ],
+      "matchStrings": [
+        "default\\s*=\\s*\"(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)\"\\s*#\\s*helm-chart\\s+(?<depName>[a-z0-9-]+)\\s+(?<registryUrl>https://\\S+)"
+      ],
+      "datasourceTemplate": "helm"
     }
   ],
   "packageRules": [
@@ -129,6 +140,17 @@
       ],
       "matchManagers": ["custom.regex"],
       "matchDepNames": ["kubernetes/kubernetes"],
+      "groupName": null,
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": [
+        "Hold the Cilium chart (cilium_version, the `# helm-chart cilium` pin) for an explicit decision instead of riding the non-major group.",
+        "Blocker: cilium_version must stay equal to the cilium chartVersion in eks-gitops' applicationsets/addons-networking.yaml, which owns the CNI from the first ArgoCD sync, and a minor crossing moves both in one step. components/aws/cluster-bootstrap/variables.tf says why. A pull request here moves only this repository's side.",
+        "dependencyDashboardApproval, as for the control-plane version: the update stays on the Dependency Dashboard with a checkbox, releasable together with the eks-gitops bump."
+      ],
+      "matchManagers": ["custom.regex"],
+      "matchDepNames": ["cilium"],
       "groupName": null,
       "dependencyDashboardApproval": true
     }

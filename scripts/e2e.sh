@@ -6,8 +6,12 @@
 #
 # Triggered BY HAND ONLY (task e2e / the workflow_dispatch button) — never on a
 # schedule — because each run provisions real, billable AWS (EKS + NAT +
-# Graviton nodes, roughly $0.30-0.60 for the ~30-45 min run). Teardown ALWAYS
-# runs via an EXIT trap, so a failure (or Ctrl-C) never leaves billing on.
+# Graviton nodes, roughly $0.30-0.60 for the ~30-45 min run). Teardown runs from
+# an EXIT trap, so a failing step or Ctrl-C still tears everything down, and its
+# zero-billable check fails the run and names anything left billing. A trap does
+# not outlast its process: a workflow run cancelled or stopped by its timeout is
+# killed long before a teardown this size finishes, so check the account after
+# one.
 #
 # Prereqs: AWS creds for the target account (AWS_PROFILE or CI OIDC), Bedrock
 # Claude access in the region, kubectl/helm/terragrunt/tofu/jq/go, the sibling
@@ -110,13 +114,21 @@ reap_cluster_orphans() {
 #
 # And after, for anything the destroys themselves surfaced.
 #
-# Enumerated from IAM rather than reconstructed from a name. The operator names
-# them <cluster>-<platform>-{tenant,session} under /eks-agent-platform/, so
-# listing that path and filtering on this cluster's prefix finds all of them,
-# including kinds this script does not name. A constructed name was wrong twice
-# over: it built <environment>-<tenant>-tenant against an operator that writes
-# <cluster>-<platform>-tenant, so it had never matched anything — and a fallback
-# that silently matches nothing is indistinguishable from one with nothing to do.
+# Enumerated from IAM rather than reconstructed from a name, in the two places
+# the operator mints them:
+#
+#   - <cluster>-<platform>-tenant under /eks-agent-platform/tenants/. Listing
+#     /eks-agent-platform/ and filtering on this cluster's prefix finds them,
+#     and any other kind the operator puts under that path.
+#   - <cluster>-<platform>-session at the root path, agent-iam's
+#     platform_session_role_arn. Terraform's own roles for this cluster sit
+#     there too, so that listing is held to the -session suffix, the one name
+#     agent-iam lets the operator manage at the root path.
+#
+# A constructed name was wrong twice over: it built <environment>-<tenant>-tenant
+# against an operator that writes <cluster>-<platform>-tenant, so it had never
+# matched anything — and a fallback that silently matches nothing is
+# indistinguishable from one with nothing to do.
 #
 # This is the fallback, not the mechanism. Deleting the Platform CR while the
 # operator still runs is what reaps a tenant identity properly, because the
@@ -128,7 +140,10 @@ reap_cluster_orphans() {
 reap_operator_roles() {
   local operator_role="$CLUSTER-agent-platform-operator" r p ip
   for r in $(aws iam list-roles --path-prefix /eks-agent-platform/ \
-    --query "Roles[?starts_with(RoleName, '$CLUSTER-')].RoleName" --output text 2>/dev/null); do
+      --query "Roles[?starts_with(RoleName, '$CLUSTER-')].RoleName" --output text 2>/dev/null) \
+    $(aws iam list-roles \
+      --query "Roles[?Path == '/' && starts_with(RoleName, '$CLUSTER-') && ends_with(RoleName, '-session')].RoleName" \
+      --output text 2>/dev/null); do
     [ "$r" = "$operator_role" ] && continue
     for p in $(aws iam list-attached-role-policies --role-name "$r" --query 'AttachedPolicies[].PolicyArn' --output text 2>/dev/null); do
       aws iam detach-role-policy --role-name "$r" --policy-arn "$p" 2>/dev/null || true
@@ -280,8 +295,7 @@ dump_cluster_diag() {
 # `|| true` converts a FAILURE into a continue and does nothing about a HANG: a
 # remote that accepts the TCP connection and then stalls blocks indefinitely while
 # an EKS cluster, NAT gateways and Graviton nodes keep billing. That matters most
-# on the teardown path, which is the mechanism the header promises never leaves
-# billing on.
+# on the teardown path, the mechanism the header relies on to stop the spend.
 teardown() {
   local ec=$?
   # Before anything is deleted, and only when the run is failing — a passing run

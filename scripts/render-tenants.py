@@ -32,7 +32,9 @@ THE GENERATED FILE IS COMMITTED
 `tenants.generated.json` lands next to the selection and the leaf reads it. It is
 committed so a plan is reproducible without network access to four other repos,
 and `--check` re-renders and diffs so a CR that changes without a re-render fails
-CI rather than drifting quietly.
+CI rather than drifting quietly. `--check` also fails on a leaf that does not pass
+the rendering as `tenants`: a rendering nothing reads provisions nothing, and the
+leaf's own value provisions instead, whatever the CRs declare.
 
     scripts/render-tenants.py --environment development
     scripts/render-tenants.py --environment development --check
@@ -40,7 +42,8 @@ CI rather than drifting quietly.
 
 `--self-test` renders synthetic Platform CRs in a scratch tree: every datastore
 kind and mapped field, each schema divergence and malformed selection refused,
-and `--check` on a fresh, a stale and a missing rendering.
+and `--check` on a fresh, a stale and a missing rendering and on leaves that do
+not read it.
 """
 
 from __future__ import annotations
@@ -50,9 +53,12 @@ import contextlib
 import io
 import json
 import pathlib
+import re
 import sys
 import tempfile
 from unittest import mock
+
+from _hcl import blank_comments
 
 try:
     import yaml
@@ -61,6 +67,14 @@ except ImportError:  # pragma: no cover
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIVE = ROOT / "live" / "aws"
+
+# The one way a leaf passes the rendering to the component, read from the leaf
+# with its comments blanked, so a commented-out read is not taken for one.
+READS_RENDERING = re.compile(
+    r'^[ \t]*tenants[ \t]*=[ \t]*jsondecode\(file\("\$\{get_terragrunt_dir\(\)\}/'
+    r'tenants\.generated\.json"\)\)[ \t]*$',
+    re.M,
+)
 
 # The CR is camelCase, the Terraform variable is snake_case, and that is the
 # whole of the difference. Keyed by the datastore kind, then by CR field name.
@@ -282,6 +296,15 @@ def main() -> int:
             ):
                 print(f"      {line}")
             return 1
+        leaf_hcl = leaf_dir(args.environment) / "terragrunt.hcl"
+        leaf_text = leaf_hcl.read_text(encoding="utf-8") if leaf_hcl.is_file() else ""
+        if not READS_RENDERING.search(blank_comments(leaf_text)):
+            print(f"FAIL  {leaf_hcl.relative_to(ROOT)} does not pass tenants.generated.json "
+                  "as tenants.")
+            print("      The rendering reaches the component only through that input, so this")
+            print("      environment would provision from the leaf's own value, not the CRs. Set:")
+            print('      tenants = jsondecode(file("${get_terragrunt_dir()}/tenants.generated.json"))')
+            return 1
         total = sum(len(t["datastores"]) for t in rendered.values())
         print(
             f"✓ {target.relative_to(ROOT)} matches the Platform CRs "
@@ -372,6 +395,9 @@ FULL_RENDERED = {"alpha": {"datastores": [
 LEAF = "live/aws/workload-selftest/us-east-1/selftest/tenant-substrate"
 SELECTION = f"{LEAF}/tenants.selection.yaml"
 GENERATED = f"{LEAF}/tenants.generated.json"
+TERRAGRUNT = f"{LEAF}/terragrunt.hcl"
+READ = '  tenants = jsondecode(file("${get_terragrunt_dir()}/tenants.generated.json"))\n'
+READING_LEAF = "inputs = {\n" + READ + "}\n"
 ONE_STORE = "kind: Platform\nmetadata: {name: alpha}\nspec:\n  datastores:\n    - "
 
 # (name, files in the scratch tree, arguments, exit status, words the output must
@@ -379,9 +405,17 @@ ONE_STORE = "kind: Platform\nmetadata: {name: alpha}\nspec:\n  datastores:\n    
 # words are from.
 CASES = [
     ("every kind and field rendered", {SELECTION: "tenants: [alpha]\n", "crs/alpha/platform.yaml":
-                                       FULL_CR}, [], 0, "wrote "),
+                                       FULL_CR, TERRAGRUNT: READING_LEAF}, [], 0, "wrote "),
     ("a rendering that matches", {}, ["--check"], 0, "matches the Platform CRs"),
-    ("a rendering gone stale", {"crs/alpha/platform.yaml": FULL_CR.replace("replicas: 1",
+    ("a leaf that inlines its tenants", {TERRAGRUNT: "inputs = {\n  tenants = {}\n}\n"},
+     ["--check"], 1, "does not pass tenants.generated.json as tenants"),
+    ("a leaf whose read is commented out",
+     {TERRAGRUNT: "inputs = {\n  /*\n" + READ + "  */\n  tenants = {}\n}\n"},
+     ["--check"], 1, "does not pass tenants.generated.json as tenants"),
+    ("a leaf with no terragrunt.hcl", {TERRAGRUNT: None}, ["--check"], 1,
+     "does not pass tenants.generated.json as tenants"),
+    ("a rendering gone stale", {TERRAGRUNT: READING_LEAF,
+                                "crs/alpha/platform.yaml": FULL_CR.replace("replicas: 1",
                                                                            "replicas: 2")},
      ["--check"], 1, "is stale"),
     ("a rendering that is not there", {GENERATED: None}, ["--check"], 1, "does not exist — run:"),
@@ -448,7 +482,7 @@ def self_test() -> int:
         return 1
     print(f"render-tenants self-test passed ({len(CASES)} cases: every kind and mapped field "
           "rendered, each divergence and malformed selection refused, and --check on a fresh, "
-          "a stale and a missing rendering).")
+          "a stale and a missing rendering and on leaves that do not read it).")
     return 0
 
 
