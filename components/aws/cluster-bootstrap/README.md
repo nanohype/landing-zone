@@ -1,0 +1,45 @@
+# cluster-bootstrap
+
+## Inputs and outputs
+
+<!-- BEGIN_TF_DOCS -->
+### Inputs
+
+| Name | Description | Type | Default | Required |
+| ---- | ----------- | ---- | ------- | :------: |
+| cluster\_certificate\_authority\_data | EKS cluster CA certificate (base64-encoded) | `string` | n/a | yes |
+| cluster\_endpoint | EKS cluster API endpoint | `string` | n/a | yes |
+| cluster\_name | EKS cluster name | `string` | n/a | yes |
+| environment | Environment name (development, staging, production) | `string` | n/a | yes |
+| gitops\_repo\_url | GitOps (addon catalog) repository the app-of-apps points at. MUST be this org's own fork — no default; omitting it is an error. | `string` | n/a | yes |
+| region | AWS region | `string` | n/a | yes |
+| vpc\_id | VPC ID for the EKS cluster | `string` | n/a | yes |
+| argocd\_appset\_replicas | Number of ArgoCD ApplicationSet controller replicas | `number` | `2` | no |
+| argocd\_chart\_version | ArgoCD Helm chart version | `string` | `"10.2.3"` | no |
+| argocd\_repo\_replicas | Number of ArgoCD repo server replicas | `number` | `2` | no |
+| argocd\_server\_replicas | Number of ArgoCD server replicas | `number` | `2` | no |
+| cilium\_operator\_replicas | Number of Cilium operator replicas | `number` | `2` | no |
+| cilium\_version | Cilium Helm chart version. Keep equal to eks-gitops addons-networking. | `string` | `"1.19.6"` | no |
+| enable\_agent\_platform | Label this cluster into the eks-agent-platform operator ApplicationSet, so eks-gitops installs the operator via GitOps using the per-cluster OIDC/role annotations. Set false to install the operator out of band — e.g. the e2e harness builds and helm-installs the operator from a locally-built ECR image until a release is published, and the GitOps install would otherwise race it for ownership of the operator's resources. | `bool` | `true` | no |
+| enable\_argo\_workflows | Stamp the Argo Workflows artifact bucket (read from the SSM parameter cluster-addons writes under `/eks-agent-platform/<cluster-name>/cluster-addons/argo_workflows_bucket`) onto the cluster Secret as the argo-workflows/artifact-bucket annotation, where the argo-workflows ApplicationSet reads it as the S3 artifact repository. Opt-in (default false); enable on clusters running Argo Workflows after cluster-addons has applied with argo\_workflows\_enabled — the enabling live leaves order cluster-addons before cluster-bootstrap. Leave false where Argo Workflows is not run, whose generator does not target those clusters. | `bool` | `false` | no |
+| enable\_eval\_runtime | Republish the eval-runner IRSA wiring (role ARN + reports bucket) as cluster-Secret annotations, read from the SSM parameters the eks-agent-platform eval-runtime component writes under `/eks-agent-platform/<env>/eval-runtime/`. Requires that component to have applied first. Default false; the eks-gitops operator ApplicationSet tolerates the annotations being absent (eval simply gets no IRSA), so leave it off on clusters without eval-runtime. | `bool` | `false` | no |
+| enable\_external\_dns | Stamp this environment's primary domain (read from the SSM parameter the dns component writes under `/eks-agent-platform/<environment>/dns/domain_filter`) onto the cluster Secret as the external-dns/domain-filter annotation, where the addons-external-dns ApplicationSet reads it to scope external-dns to the environment's Route53 zone. Opt-in (default false); enable on clusters with a hosted zone (development/staging/production) after the dns component has applied — the enabling live leaves order dns before cluster-bootstrap. Leave false on the hub, which runs no external-dns. | `bool` | `false` | no |
+| enable\_managed\_monitoring | Stamp the Amazon Managed Grafana workspace URL (read from the SSM parameter the managed-monitoring component writes under `/eks-agent-platform/<cluster-name>/managed-monitoring/`) onto the cluster Secret, where the dashboards ApplicationSet injects it into the Grafana CR. Opt-in (default false), mirroring enable\_eval\_runtime: set true only on a cluster whose managed-monitoring component has already applied and published the parameter — a default-true fails the SSM read on any cluster that doesn't run managed-monitoring. Left false, the dashboards Grafana CR renders without an external URL. | `bool` | `false` | no |
+| enable\_portal\_reader | Create a read-only portal-reader ServiceAccount + durable token so the portal can register this cluster and watch Platform/Tenant CRs without manual token minting | `bool` | `true` | no |
+| enable\_velero\_backup | Stamp the Velero backup bucket (read from the SSM parameter cluster-addons writes under `/eks-agent-platform/<cluster-name>/cluster-addons/velero_bucket`) onto the cluster Secret as the velero/backup-bucket annotation, where the addons-velero ApplicationSet reads it as the backup storage location. Opt-in (default false); enable on backup-bearing clusters (staging/production) after cluster-addons has applied with velero\_enabled — the enabling live leaves order cluster-addons before cluster-bootstrap. Leave false on clusters without Velero (development/hub), which the addons-velero generator does not target. | `bool` | `false` | no |
+| gitops\_repo\_branch | GitOps repository branch | `string` | `"main"` | no |
+| network\_mode | How the cluster's VPC was provisioned: create (the cluster owns a VPC it built) or adopt (the cluster participates in a VPC owned elsewhere, same- or cross-account via AWS RAM). Published as the network\_mode label on the ArgoCD cluster Secret so eks-gitops ApplicationSet generators can select on it unconditionally, and onto the kube-system/network-config ConfigMap the scheme-aware Kyverno load-balancer subnet injection reads. A create cluster carries the ELB role tags load balancer controllers auto-discover, so it publishes no explicit subnet IDs; an adopt cluster must, because RAM hides owner subnet tags from participant accounts. | `string` | `"create"` | no |
+| observability\_tier | Which observability substrate this cluster runs: floor (CloudWatch is the only backend — the amazon-cloudwatch-observability addon publishes the ContainerInsights metrics this account's alarms read, and the OTel gateway exports metrics as CloudWatch EMF and logs to CloudWatch Logs) or full (that plus the in-cluster LGTM stack — Loki, Tempo, kube-state-metrics, grafana-operator — and Amazon Managed Prometheus / Grafana). Published as the observability/tier label on the ArgoCD cluster Secret so eks-gitops ApplicationSet generators can select on it unconditionally: the full-tier generators skip a floor cluster and the floor gateway's generator claims it instead. Both tiers run the OTel node agent and a gateway serving the same telemetry.monitoring.svc:4317/4318 endpoint, so a tenant chart is byte-identical across tiers and only the exporters differ. Defaults to floor — a cluster is born light and opts up. | `string` | `"floor"` | no |
+| private\_subnet\_ids | Private subnet IDs of the cluster's VPC. In adopt mode only, published two ways for<br/>two different readers:<br/><br/>  - Secret annotation network/private-subnet-ids — read by the eks-gitops<br/>    addons-operations-kustomize ApplicationSet to seed Karpenter NodePool subnet<br/>    selectors (an ApplicationSet generator can only see the cluster-registry Secret).<br/>  - ConfigMap CSV kube-system/network-config.private\_subnet\_ids — read by the<br/>    eks-gitops Kyverno inject-adopt-lb-subnets policy for scheme-aware internal LB<br/>    placement (Kyverno needs an in-cluster resource, not the Secret).<br/><br/>Left empty in create mode, where subnets are discovered by the kubernetes.io/role/internal-elb<br/>tag the cluster stamps (and Karpenter discovers the same way). | `list(string)` | `[]` | no |
+| public\_subnet\_ids | Public subnet IDs of the cluster's VPC. In adopt mode only, published as the ConfigMap<br/>CSV kube-system/network-config.public\_subnet\_ids — read by the eks-gitops Kyverno<br/>inject-adopt-lb-subnets policy for scheme-aware internet-facing LB placement. Not<br/>published as a Secret annotation: nothing reads one. Left empty in create mode, where<br/>subnets are discovered by the kubernetes.io/role/elb tag the cluster stamps. | `list(string)` | `[]` | no |
+| tenants\_repo\_url | SSH URL of the private tenants GitOps repo (e.g. git@github.com:nanohype/tenants.git). When set, cluster-bootstrap registers a read-only deploy key on it and writes the matching ArgoCD repository credential so ArgoCD can pull portal-committed tenant manifests. Empty disables the integration. Requires GITHUB\_TOKEN in the environment when set. | `string` | `""` | no |
+
+### Outputs
+
+| Name | Description |
+| ---- | ----------- |
+| argocd\_namespace | ArgoCD namespace |
+| cilium\_version | Deployed Cilium version |
+| portal\_reader\_sa | ServiceAccount the portal's tenant watcher authenticates as (read-only on Platform/Tenant CRs) |
+| portal\_reader\_token | Durable bearer token for portal-reader. Feed to the portal cluster registration with the cluster endpoint + CA so no manual token minting is needed. |
+<!-- END_TF_DOCS -->

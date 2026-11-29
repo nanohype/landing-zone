@@ -36,7 +36,7 @@ variable "cluster_sg_id" {
 }
 
 variable "cluster_name" {
-  description = "Name of the EKS cluster. Keys the SSM subtree this component publishes each tenant's RDS-managed master-secret ARN into, matching the /eks-agent-platform/<cluster>/ tree the operator sweeps — so co-located sibling clusters resolve isolated substrates."
+  description = "Name of the EKS cluster. Keys the SSM subtree this component publishes each tenant's RDS-managed master-secret ARN into, matching the `/eks-agent-platform/<cluster>/` tree the operator sweeps — so co-located sibling clusters resolve isolated substrates."
   type        = string
 }
 

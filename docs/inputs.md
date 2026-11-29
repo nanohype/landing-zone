@@ -118,21 +118,23 @@ live in `live/aws/reference-adopt/`.
 
 ## Component-specific — `live/_envcommon/aws/<component>.hcl`
 
-Beyond the common inputs, each component declares its own. The ones an operator
-most often sets:
+Beyond the common inputs, each component declares its own. Every input a component
+accepts, with its type, default and description, is in the generated block of its
+README (`components/aws/<component>/README.md`, rendered by `task docs`). The ones an
+operator most often sets:
 
 | Input | Component(s) | Notes |
 |-------|--------------|-------|
 | `team` | all | owning team → `Team` tag (e.g. `platform`, `data-platform`, `sre`) |
-| `cluster_name` | `cluster`, addons | base name, prefixed with `environment` |
-| `cluster_version` | `cluster` | Kubernetes `major.minor`, e.g. `"1.36"` (regex-validated) |
-| `eks_addon_versions` | `cluster` | pinned addon versions; re-pin when `cluster_version` moves |
-| `cluster_endpoint_public_access` + `..._cidrs` | `cluster` | **not set in the committed tree** — private by default; posture is supplied by rackctl at apply time (see [EKS API endpoint posture](#eks-api-endpoint-posture)) |
-| `gitops_repo_url` | `cluster-bootstrap` | **not set in the committed tree, and required with no default** — the app-of-apps must point at this org's own fork, so the component fails the plan rather than guess. Every caller supplies it; `scripts/e2e.sh` passes `https://github.com/nanohype/eks-gitops` unless `E2E_GITOPS_REPO_URL` overrides |
-| `tenants` | `druid`, `pipeline`, `governance`, `tenant-substrate` | per-tenant maps. `druid`, `pipeline` and `governance` mint a tenant's Pod Identity roles, one per workload; `tenant-substrate` mints none, and its map is rendered from the Platform CRs, not hand-authored |
-| `cluster_iam_role_path` + `cluster_permissions_boundary_arn` | `cluster` | set for cross-account fleet-vend gating; defaults `/` + empty = same-account |
-| `network_mode` + `adopt_*` | `network` | whether the VPC is built here or adopted from a shared owner (see [Network mode](#network-mode-create--adopt)) |
-| `observability_tier` | `cluster-bootstrap` | `floor` (CloudWatch only) or `full` (+ in-cluster LGTM and AMP/AMG) — published as the `observability/tier` cluster-Secret label the eks-gitops generators select on (see [Observability tier](#observability-tier-floor--full)) |
+| `cluster_name` | [`cluster`](../components/aws/cluster/README.md#inputs-and-outputs), addons | base name, prefixed with `environment` |
+| `cluster_version` | [`cluster`](../components/aws/cluster/README.md#inputs-and-outputs) | Kubernetes `major.minor`, e.g. `"1.36"` (regex-validated) |
+| `eks_addon_versions` | [`cluster`](../components/aws/cluster/README.md#inputs-and-outputs) | pinned addon versions; re-pin when `cluster_version` moves |
+| `cluster_endpoint_public_access` + `..._cidrs` | [`cluster`](../components/aws/cluster/README.md#inputs-and-outputs) | **not set in the committed tree** — private by default; posture is supplied by rackctl at apply time (see [EKS API endpoint posture](#eks-api-endpoint-posture)) |
+| `gitops_repo_url` | [`cluster-bootstrap`](../components/aws/cluster-bootstrap/README.md#inputs-and-outputs) | **not set in the committed tree, and required with no default** — the app-of-apps must point at this org's own fork, so the component fails the plan rather than guess. Every caller supplies it; `scripts/e2e.sh` passes `https://github.com/nanohype/eks-gitops` unless `E2E_GITOPS_REPO_URL` overrides |
+| `tenants` | [`druid`](../components/aws/druid/README.md#inputs-and-outputs), [`pipeline`](../components/aws/pipeline/README.md#inputs-and-outputs), [`governance`](../components/aws/governance/README.md#inputs-and-outputs), [`tenant-substrate`](../components/aws/tenant-substrate/README.md#inputs-and-outputs) | per-tenant maps. `druid`, `pipeline` and `governance` mint a tenant's Pod Identity roles, one per workload; `tenant-substrate` mints none, and its map is rendered from the Platform CRs, not hand-authored |
+| `cluster_iam_role_path` + `cluster_permissions_boundary_arn` | [`cluster`](../components/aws/cluster/README.md#inputs-and-outputs) | set for cross-account fleet-vend gating; defaults `/` + empty = same-account |
+| `network_mode` + `adopt_*` | [`network`](../components/aws/network/README.md#inputs-and-outputs) | whether the VPC is built here or adopted from a shared owner (see [Network mode](#network-mode-create--adopt)) |
+| `observability_tier` | [`cluster-bootstrap`](../components/aws/cluster-bootstrap/README.md#inputs-and-outputs) | `floor` (CloudWatch only) or `full` (+ in-cluster LGTM and AMP/AMG) — published as the `observability/tier` cluster-Secret label the eks-gitops generators select on (see [Observability tier](#observability-tier-floor--full)) |
 
 ## Observability tier (floor | full)
 

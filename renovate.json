@@ -107,6 +107,17 @@
       "datasourceTemplate": "go"
     },
     {
+      "description": "terraform-docs, built with go install in ci.yml's component-docs job. scripts/component-docs.sh refuses any other version, locally too, because releases can render a README block differently; a bump that changes the rendering fails that job until `task docs` is run on the pull request.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "go install (?<depName>github\\.com/terraform-docs/terraform-docs)@(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"
+      ],
+      "datasourceTemplate": "go"
+    },
+    {
       "description": "Kubernetes control-plane version the cluster component defaults to. EKS retires minors on a published schedule, so this is the pin with a deadline rather than merely an upgrade. Keyed on the `# k8s-version` marker so the match is one line, which is what makes it checkable.",
       "customType": "regex",
       "managerFilePatterns": [

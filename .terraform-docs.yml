@@ -1,0 +1,35 @@
+# terraform-docs renders each component's inputs and outputs into its README.md,
+# between the BEGIN_TF_DOCS and END_TF_DOCS markers. scripts/component-docs.sh
+# runs it over every component under components/aws/: `task docs` regenerates
+# the blocks, and `task docs:check` and CI's component-docs job fail on any
+# block that differs from what this configuration renders.
+formatter: "markdown table"
+
+sections:
+  show:
+    - inputs
+    - outputs
+
+output:
+  file: README.md
+  mode: inject
+  template: |-
+    <!-- BEGIN_TF_DOCS -->
+    {{ .Content }}
+    <!-- END_TF_DOCS -->
+
+# Required inputs first: they are the ones a leaf has to supply.
+sort:
+  enabled: true
+  by: required
+
+settings:
+  anchor: false
+  default: true
+  escape: true
+  html: true
+  indent: 3
+  lockfile: false
+  required: true
+  sensitive: true
+  type: true

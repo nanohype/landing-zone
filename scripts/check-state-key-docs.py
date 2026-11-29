@@ -35,13 +35,17 @@ holds every state key and state bucket each one names to the backend's shape.
   - A bucket is `<account_id>-<region>-tfstate`, with a 12-digit id or a region
     standing in for either placeholder.
 
-Three things are not keys this script can check, and it skips them:
+Four things are not state this script can check, and it skips them:
   - a path holding a `$`, which is a shell or HCL expression, root.hcl's own
     included, not a key;
   - a `-backend-config=key=` value, which configures a root outside the live
     tree and so outside root.hcl;
   - fleet/: its roots take their key from a provider-opentofu Workspace's
-    -backend-config, and their READMEs document that key.
+    -backend-config, and their READMEs document that key;
+  - the bucket that backend keeps its state in, and any key in it. fleet-hub
+    creates it under the default of its `state_bucket_name`, which this script
+    reads from that variables.tf, and fleet-hub's README shows that default. It
+    carries no account id by design, as the variable's description explains.
 
 Run with --rendered FILE, it checks the other half: that the backend writes the
 shape this script holds the documentation to. CI's evaluate job renders every
@@ -66,6 +70,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from _hcl import blank_comments
+
 ROOT = Path(__file__).resolve().parent.parent
 
 # The backend's key, segment by segment: root.hcl's environment, then the leaf's
@@ -76,6 +82,12 @@ LOCK = "terraform.tfstate.tflock"
 BUCKET_TEXT = "<account_id>-<region>-tfstate"
 BUCKET_SHAPE = re.compile(r"(?:<account_id>|\d{12})-(?:<region>|[a-z]{2}(?:-[a-z]+)+-\d+)-tfstate")
 LEAF = re.compile(r"live/aws/(?P<account>[^/]+)/(?P<region>[^/]+)/(?P<env>[^/]+)/(?P<component>[^/]+)")
+
+# The eks-fleet provider-opentofu backend's bucket is the default of fleet-hub's
+# state_bucket_name: a literal attribute at the top level of that variable block.
+FLEET_VARIABLES = "components/aws/fleet-hub/variables.tf"
+FLEET_BUCKET_BLOCK = re.compile(r'^variable "state_bucket_name" \{$(?P<body>.*?)^\}$', re.M | re.S)
+LITERAL_DEFAULT = re.compile(r'^  default[ \t]*=[ \t]*"(?P<value>[^"$]+)"[ \t]*$', re.M)
 
 # The spellings of a placeholder the documentation uses, folded to the shape's.
 SYNONYMS = {"environment": "env", "account_dir": "account"}
@@ -132,8 +144,21 @@ def key_problem(path: str, root: Path) -> str | None:
     return None
 
 
-def findings(line: str, root: Path) -> list[tuple[str, str, str | None]]:
-    """(kind, text, problem) for each state key and bucket `line` names."""
+def fleet_bucket(root: Path) -> str | None:
+    """The bucket fleet-hub creates for the eks-fleet backend, or None when the
+    tree declares none, and a bucket of that name is then held to the shape."""
+    try:
+        text = blank_comments((root / FLEET_VARIABLES).read_text())
+    except (OSError, UnicodeDecodeError):
+        return None
+    block = FLEET_BUCKET_BLOCK.search(text)
+    default = block and LITERAL_DEFAULT.search(block.group("body"))
+    return default.group("value") if default else None
+
+
+def findings(line: str, root: Path, fleet: str | None) -> list[tuple[str, str, str | None]]:
+    """(kind, text, problem) for each state key and bucket `line` names, leaving
+    out the eks-fleet backend's bucket `fleet` and the keys in it."""
     found: list[tuple[str, str, str | None]] = []
 
     def key(path: str) -> None:
@@ -143,7 +168,8 @@ def findings(line: str, root: Path) -> list[tuple[str, str, str | None]]:
 
     rest = line
     for m in S3_URL.finditer(line):
-        if m.group("bucket").endswith("-tfstate") and (m.group("path") or "/") != "/":
+        bucket = m.group("bucket")
+        if bucket.endswith("-tfstate") and bucket != fleet and (m.group("path") or "/") != "/":
             key(m.group("path"))
         rest = rest.replace(m.group(0), " ")
     for m in ARG_KEY.finditer(rest):
@@ -154,6 +180,8 @@ def findings(line: str, root: Path) -> list[tuple[str, str, str | None]]:
     for m in BARE_KEY.finditer(rest):
         key(m.group("path"))
     for m in BUCKET.finditer(line):
+        if m.group("bucket") == fleet:
+            continue
         bucket = PLACEHOLDER.sub(lambda p: f"<{placeholder(p.group(0))}>", m.group("bucket"))
         problem = None if BUCKET_SHAPE.fullmatch(bucket) else f"is not {BUCKET_TEXT}"
         found.append(("bucket", m.group("bucket"), problem))
@@ -181,6 +209,7 @@ def check_docs(root: Path = ROOT, min_files: int = MIN_FILES, min_keys: int = MI
         return 1
     counts = {"key": 0, "bucket": 0}
     bad: list[str] = []
+    fleet = fleet_bucket(root)
     for rel in files:
         try:
             lines = (root / rel).read_text().splitlines()
@@ -188,7 +217,7 @@ def check_docs(root: Path = ROOT, min_files: int = MIN_FILES, min_keys: int = MI
             bad.append(f"{rel}: unreadable ({e})")
             continue
         for n, line in enumerate(lines, 1):
-            for kind, text, problem in findings(line, root):
+            for kind, text, problem in findings(line, root, fleet):
                 counts[kind] += 1
                 if problem:
                     bad.append(f"{rel}:{n}: state {kind} {text} {problem}")
@@ -254,6 +283,25 @@ GOOD = SHAPE_TEXT
 BUCKET_URL = "s3://<account_id>-<region>-tfstate"
 REAL_LEAF = "live/aws/workload-development/us-east-1/development/network"
 REAL_KEY = "development/aws/workload-development/us-east-1/development/network/terraform.tfstate"
+FLEET_PROBE = "fleet-probe-tfstate"
+# fleet-hub's variables as the probe tree declares them: another variable's default
+# first, which is not the bucket, then the bucket's in a block comment, which
+# OpenTofu does not read and neither may the gate, then the literal one.
+FLEET_PROBE_TF = (
+    'variable "cluster_name" {\n'
+    '  type    = string\n'
+    '  default = "fleet-hub"\n'
+    '}\n'
+    '\n'
+    'variable "state_bucket_name" {\n'
+    '  description = "The eks-fleet backend\'s bucket."\n'
+    '  /*\n'
+    '  default     = "commented-out-tfstate"\n'
+    '  */\n'
+    f'  default     = "{FLEET_PROBE}"\n'
+    '}\n'
+)
+FLEET_README = "components/aws/fleet-hub/README.md"
 
 # (name, line, findings it must report as (kind, bad) pairs, text a problem must hold)
 LINES = [
@@ -299,6 +347,9 @@ LINES = [
     ("a bucket with a short id", "`12345-us-east-1-tfstate`", [("bucket", True)], "is not"),
     ("an S3 URL outside the state buckets", "s3://my-artifacts/terraform/plan.out", [], ""),
     ("prose with no key", "State lives in S3 with native locking.", [], ""),
+    ("the eks-fleet backend's bucket", f'| `string` | `"{FLEET_PROBE}"` | no |', [], ""),
+    ("a key in the eks-fleet backend's bucket", f"aws s3 ls s3://{FLEET_PROBE}/<name>/terraform.tfstate", [], ""),
+    ("a default fleet-hub comments out", "`commented-out-tfstate`", [("bucket", True)], "is not"),
 ]
 
 
@@ -354,6 +405,14 @@ RUNS = [
      f"found {MIN_KEYS - 1} documented state key(s)"),
     ("a document that is not text", {**docs(), "docs/binary.md": b"\xff\xfe"}, (REAL_LEAF,), None, 1,
      "docs/binary.md: unreadable"),
+    ("the eks-fleet bucket fleet-hub declares",
+     docs({FLEET_VARIABLES: FLEET_PROBE_TF, FLEET_README: f'`"{FLEET_PROBE}"`\n'}), (REAL_LEAF,), None, 0,
+     "✓ every documented"),
+    ("the eks-fleet bucket with no fleet-hub to declare it", docs({FLEET_README: f'`"{FLEET_PROBE}"`\n'}),
+     (REAL_LEAF,), None, 1, f"state bucket {FLEET_PROBE} is not"),
+    ("a fleet-hub bucket variable with no default",
+     docs({FLEET_VARIABLES: 'variable "state_bucket_name" {\n  type = string\n}\n',
+           FLEET_README: f'`"{FLEET_PROBE}"`\n'}), (REAL_LEAF,), None, 1, f"state bucket {FLEET_PROBE} is not"),
     ("every leaf rendered at its key", docs(), (REAL_LEAF, SECOND_LEAF), [GOOD_ROW, SECOND_ROW], 0,
      "✓ every one of 2 leaves"),
     ("a leaf rendered off the shape", docs(), (REAL_LEAF,),
@@ -375,10 +434,11 @@ RUNS = [
 
 def self_test(lines=tuple(LINES), runs=tuple(RUNS), meta: bool = True) -> int:
     failures: list[str] = []
-    with fixture({}) as tmp:
+    with fixture({FLEET_VARIABLES: FLEET_PROBE_TF}) as tmp:
         root = Path(tmp)
+        fleet = fleet_bucket(root)
         for name, line, want, says in lines:
-            got = findings(line, root)
+            got = findings(line, root, fleet)
             if [(kind, problem is not None) for kind, _, problem in got] != want or \
                     (says and not any(says in (p or "") for _, _, p in got)):
                 failures.append(f"{name}: {line!r} gave {got}, wanted {want} saying {says!r}")
