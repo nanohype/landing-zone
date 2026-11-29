@@ -10,6 +10,12 @@ variable "environment" {
     condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
     error_message = "environment must be lowercase, start with a letter, and contain only letters, digits, and hyphens."
   }
+
+  # The backup service role is <env>-aws-backup, which IAM caps at 64.
+  validation {
+    condition     = length("${var.environment}-aws-backup") <= 64
+    error_message = "environment is too long: the backup role '<env>-aws-backup' must fit IAM's 64-char role-name limit, so environment has at most 53 chars."
+  }
 }
 
 # Uniform envcommon interface variable — every component declares it for live/_envcommon wiring; not consumed here.

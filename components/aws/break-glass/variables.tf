@@ -10,6 +10,12 @@ variable "environment" {
     condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
     error_message = "environment must be lowercase, start with a letter, and contain only letters, digits, and hyphens."
   }
+
+  # The break-glass role is <env>-break-glass, which IAM caps at 64.
+  validation {
+    condition     = length("${var.environment}-break-glass") <= 64
+    error_message = "environment is too long: the break-glass role '<env>-break-glass' must fit IAM's 64-char role-name limit, so environment has at most 52 chars."
+  }
 }
 
 # Uniform envcommon interface variable — every component declares it for live/_envcommon wiring; not consumed here.

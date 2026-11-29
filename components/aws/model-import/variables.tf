@@ -7,6 +7,13 @@ variable "environment" {
     condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
     error_message = "environment must be lowercase, start with a letter, and contain only letters, digits, and hyphens."
   }
+
+  # The tightest name is the staging bucket,
+  # <env>-<account:12>-<region>-model-import, which S3 caps at 63.
+  validation {
+    condition     = length("${var.environment}-000000000000-${var.region}-model-import") <= 63
+    error_message = "environment is too long: '<env>-<account:12>-<region>-model-import' must fit S3's 63-char limit. With region='${var.region}', environment has at most ${63 - length(var.region) - 27} chars."
+  }
 }
 
 variable "region" {

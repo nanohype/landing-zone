@@ -114,6 +114,13 @@ variable "tags" {
 variable "cluster_name" {
   description = "Full EKS cluster name this agent-platform substrate serves (e.g. development-platform). Keys the per-cluster SSM contract and the tenant/session role names the operator mints."
   type        = string
+
+  # The tightest name is the model-artifacts bucket,
+  # <cluster>-<account:12>-<region>-model-artifacts, which S3 caps at 63.
+  validation {
+    condition     = length("${var.cluster_name}-000000000000-${var.region}-model-artifacts") <= 63
+    error_message = "cluster_name is too long: '<cluster>-<account:12>-<region>-model-artifacts' must fit S3's 63-char limit. With region='${var.region}', cluster_name has at most ${63 - length(var.region) - 30} chars."
+  }
 }
 
 variable "data_kms_key_arn" {

@@ -171,3 +171,18 @@ run "no_cost_pipeline_means_no_athena_wiring_and_a_clean_apply" {
     error_message = "the Athena keys must stay present-and-empty when the cost pipeline is absent; dropping them fails the ExternalSecret that also carries AMP_QUERY_URL"
   }
 }
+
+# The longest role this component names is <cluster>-grafana-token-rotator; IAM
+# caps a role name at 64, so cluster_name is refused at 43 characters, where it
+# enters, rather than at apply.
+run "cluster_name_too_long_for_the_longest_role_is_refused" {
+  command = plan
+
+  variables {
+    cluster_name = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" # 43 chars -> -grafana-token-rotator = 65 > 64
+  }
+
+  expect_failures = [
+    var.cluster_name,
+  ]
+}

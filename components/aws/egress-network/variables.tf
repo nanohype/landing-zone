@@ -10,6 +10,12 @@ variable "environment" {
     condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
     error_message = "environment must be lowercase, start with a letter, and contain only letters, digits, and hyphens."
   }
+
+  # The flow-log delivery role is <env>-egress-flow-logs, which IAM caps at 64.
+  validation {
+    condition     = length("${var.environment}-egress-flow-logs") <= 64
+    error_message = "environment is too long: the flow-log role '<env>-egress-flow-logs' must fit IAM's 64-char role-name limit, so environment has at most 47 chars."
+  }
 }
 
 variable "region" {
