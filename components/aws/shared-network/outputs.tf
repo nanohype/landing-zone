@@ -59,7 +59,7 @@ output "consumer_account_ids" {
 }
 
 output "subnet_role_tags" {
-  description = "The ELB role tags stamped on the shared subnets. Deliberately carries no kubernetes.io/cluster/<cluster> ownership tag — a shared VPC is bound to no single cluster, and cross-account consumers select subnets by explicit ID."
+  description = "The ELB role tags stamped on the shared subnets. Deliberately carries no `kubernetes.io/cluster/<cluster>` ownership tag — a shared VPC is bound to no single cluster, and cross-account consumers select subnets by explicit ID."
   value = {
     public  = local.public_subnet_role_tags
     private = local.private_subnet_role_tags

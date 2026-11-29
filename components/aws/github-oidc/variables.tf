@@ -15,7 +15,7 @@ variable "environment" {
 variable "account_environments" {
   description = <<-EOT
     Every environment the leaf's AWS account holds: the `environment` of each
-    env.hcl under the account directory (live/aws/<account>/<region>/<env>/env.hcl),
+    env.hcl under the account directory (`live/aws/<account>/<region>/<env>/env.hcl`),
     computed from the tree by live/_envcommon/aws/github-oidc.hcl. Required, with
     no default, so a caller cannot leave it out and fall into a permissive arm.
 
@@ -83,7 +83,7 @@ variable "github_org" {
 }
 
 variable "github_repos" {
-  description = "Repos whose Actions workflows may assume the deploy role (trust is scoped to repo:<org>/<repo>:<claim> for each allowed_subject_claims entry)."
+  description = "Repos whose Actions workflows may assume the deploy role (trust is scoped to `repo:<org>/<repo>:<claim>` for each allowed_subject_claims entry)."
   type        = list(string)
   default     = ["landing-zone"]
 
@@ -124,8 +124,8 @@ variable "github_repos" {
 variable "allowed_subject_claims" {
   description = <<-EOT
     GitHub OIDC `sub` claim suffixes the deploy role trusts, applied to every repo in
-    github_repos (final subject = repo:<org>/<repo>:<claim>). Every entry must be an
-    exact GitHub Environment claim, "environment:<name>", with no wildcard. Default
+    github_repos (final subject = `repo:<org>/<repo>:<claim>`). Every entry must be an
+    exact GitHub Environment claim, `environment:<name>`, with no wildcard. Default
     is the environments the workflows that need this role declare: "development",
     "staging" and "production" (deploy.yml, and destroy.yml for the first two) and
     "e2e" (e2e.yml). The default is the union across accounts; each account's leaf
@@ -133,7 +133,7 @@ variable "allowed_subject_claims" {
     least-protected environment never reaches another account's deploy role.
 
     Validation refuses, rather than documents:
-      - any wildcard ("environment:*", "environment:prod*", "*"). GitHub creates an
+      - any wildcard (`environment:*`, `environment:prod*`, `*`). GitHub creates an
         environment, with no protection rules, the first time a workflow names it,
         so a wildcard admits any environment name a branch's workflow invents.
       - "environment:plan" and "environment:drift" in any letter case. ci.yml's PR
@@ -308,8 +308,8 @@ variable "plan_role_name" {
 variable "plan_allowed_subject_claims" {
   description = <<-EOT
     GitHub OIDC `sub` claim suffixes the PLAN role trusts, applied to every repo in
-    github_repos (final subject = repo:<org>/<repo>:<claim>). Every entry must be an
-    exact GitHub Environment claim, "environment:<name>", with no wildcard, for the
+    github_repos (final subject = `repo:<org>/<repo>:<claim>`). Every entry must be an
+    exact GitHub Environment claim, `environment:<name>`, with no wildcard, for the
     reasons allowed_subject_claims gives: GitHub creates an environment, with no
     protection rules, the first time a workflow names it, and a pull_request or
     ref: claim is held by anyone who can open that pull request or push that ref.
@@ -404,7 +404,7 @@ variable "ecr_public_pull_role_name" {
 }
 
 variable "ecr_public_pull_repos" {
-  description = "Repos whose Actions workflows may assume the ECR Public pull role (trust is scoped to repo:<org>/<repo>:<claim> for each ecr_public_pull_subject_claims entry). Independent of github_repos: the repos that pull public images are not the repos that deploy this substrate."
+  description = "Repos whose Actions workflows may assume the ECR Public pull role (trust is scoped to `repo:<org>/<repo>:<claim>` for each ecr_public_pull_subject_claims entry). Independent of github_repos: the repos that pull public images are not the repos that deploy this substrate."
   type        = list(string)
   default     = []
 

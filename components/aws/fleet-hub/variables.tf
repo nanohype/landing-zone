@@ -24,7 +24,7 @@ variable "oidc_provider_arn" {
 }
 
 variable "oidc_issuer" {
-  description = "OIDC issuer host of the hub cluster, no scheme (oidc.eks.<region>.amazonaws.com/id/<id>)"
+  description = "OIDC issuer host of the hub cluster, no scheme (`oidc.eks.<region>.amazonaws.com/id/<id>`)"
   type        = string
 }
 

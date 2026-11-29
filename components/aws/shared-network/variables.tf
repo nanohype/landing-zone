@@ -22,7 +22,7 @@ variable "region" {
 variable "ipam_pool_id" {
   description = <<-EOT
     IPAM pool the shared VPC CIDR is drawn from. Empty (default) = discover the org env
-    sub-pool automatically by its tag (org-ipam-<environment>, the tag org-networking
+    sub-pool automatically by its tag (`org-ipam-<environment>`, the tag org-networking
     stamps on each env sub-pool) via data.aws_vpc_ipam_pools. Set it explicitly to pin a
     specific pool — the escape hatch for when the RAM-shared pool is not tag-discoverable
     from this account. Cross-account, the discovered/pinned pool is the org IPAM env
@@ -136,9 +136,9 @@ variable "enable_vpc_endpoints" {
 
 variable "enable_eks_interface_endpoint" {
   description = <<-EOT
-    Create the EKS API interface endpoint (private DNS for eks.<region>.amazonaws.com).
+    Create the EKS API interface endpoint (private DNS for `eks.<region>.amazonaws.com`).
     Keep enabled for a normal cluster VPC. Set FALSE only when the shared VPC also hosts a
-    provisioning hub that must resolve the IRSA OIDC issuer oidc.eks.<region>.amazonaws.com
+    provisioning hub that must resolve the IRSA OIDC issuer `oidc.eks.<region>.amazonaws.com`
     from inside the VPC (the EKS-API endpoint's private DNS would otherwise shadow it).
   EOT
   type        = bool

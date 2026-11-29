@@ -25,12 +25,12 @@ variable "oidc_provider_arn" {
 }
 
 variable "oidc_issuer" {
-  description = "EKS cluster OIDC issuer host, no scheme (oidc.eks.<region>.amazonaws.com/id/<id>)"
+  description = "EKS cluster OIDC issuer host, no scheme (`oidc.eks.<region>.amazonaws.com/id/<id>`)"
   type        = string
 }
 
 variable "operator_permissions_boundary_arn" {
-  description = "Permissions-boundary ARN for the operator role. Fleet vends MUST set this to the vend/hub boundary ARN (published in SSM as /eks-fleet/<env>/fleet-vend/vend_permissions_boundary_arn or /eks-fleet/<env>/fleet-hub/hub_permissions_boundary_arn) — the fleet roles' CreateRole gate rejects an operator role that doesn't carry it. Empty (default) = no boundary (direct terragrunt applies, where the deploy role is not boundary-gated)."
+  description = "Permissions-boundary ARN for the operator role. Fleet vends MUST set this to the vend/hub boundary ARN (published in SSM as `/eks-fleet/<env>/fleet-vend/vend_permissions_boundary_arn` or `/eks-fleet/<env>/fleet-hub/hub_permissions_boundary_arn`) — the fleet roles' CreateRole gate rejects an operator role that doesn't carry it. Empty (default) = no boundary (direct terragrunt applies, where the deploy role is not boundary-gated)."
   type        = string
   default     = ""
 }
@@ -40,9 +40,9 @@ variable "bedrock_allowed_model_ids" {
     Foundation-model IDs (IAM resource globs) the tenant BASELINE grant may invoke.
     Each entry expands to the model's foundation-model ARN (AWS-owned, any region)
     plus the account's cross-region inference profiles that route to it, so
-    bedrock:Invoke*/Converse* is scoped to exactly these models instead of
-    Resource="*". Entries are model families, not version-pinned IDs (e.g.
-    "anthropic.*"), so a new revision inside an allowed family stays covered without
+    `bedrock:Invoke*`/`Converse*` is scoped to exactly these models instead of
+    `Resource = "*"`. Entries are model families, not version-pinned IDs (e.g.
+    `anthropic.*`), so a new revision inside an allowed family stays covered without
     a policy change. This scopes the ATTACHED GRANT only; the tenant permissions
     boundary stays a broad ceiling by design (the privilege that matters is the
     grant, not the cap).
@@ -53,7 +53,7 @@ variable "bedrock_allowed_model_ids" {
     can arrive empty by accident — one rendered from a set of Platform CRs is empty
     whenever that set is.
 
-    To grant every model, write ["*"] in the list. The escape hatch stays
+    To grant every model, write `["*"]` in the list. The escape hatch stays
     expressible, and it moves to the call site where an auditor reading the config
     can see it, which an empty list never showed them.
 

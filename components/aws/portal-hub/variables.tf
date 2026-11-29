@@ -29,7 +29,7 @@ variable "namespace" {
 }
 
 variable "service_account_name" {
-  description = "The portal worker ServiceAccount name (the chart names it <release>-worker)"
+  description = "The portal worker ServiceAccount name (the chart names it `<release>-worker`)"
   type        = string
   default     = "portal-worker"
 }

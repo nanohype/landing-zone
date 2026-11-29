@@ -7,6 +7,7 @@ OpenTofu + Terragrunt monorepo for enterprise platform infrastructure on AWS.
 ```bash
 task fmt                                              # format all .tf files
 task fmt:check                                        # check formatting (CI uses this)
+task docs                                             # regenerate every component README's inputs/outputs block
 task validate                                         # init + validate every component
 task lint                                             # tflint with AWS plugin
 task plan ACCOUNT=workload-development REGION=us-east-1 ENVIRONMENT=development COMPONENT=network
@@ -42,6 +43,7 @@ task apply ACCOUNT=workload-development REGION=us-east-1 ENVIRONMENT=development
 - All HCL files: `tofu fmt` style (2-space indent, aligned `=`)
 - Component variables must have descriptions (enforced by tflint `terraform_documented_variables`)
 - Component outputs must have descriptions (enforced by tflint `terraform_documented_outputs`)
+- Every component's `README.md` carries its inputs and outputs between the `BEGIN_TF_DOCS` and `END_TF_DOCS` markers, rendered by terraform-docs (`.terraform-docs.yml`, `scripts/component-docs.sh`). Run `task docs` after changing a variable or an output; `task docs:check` and CI's `component-docs` job fail on a missing README or a stale block. The script runs only the terraform-docs version ci.yml installs, because releases can render a block differently
 - Snake_case for all resource names and variables (enforced by tflint `terraform_naming_convention`)
 - Default tags (Environment, ManagedBy, Project) are injected by the root config (`live/root.hcl`) — do not duplicate in components
 - Every component lives in `components/aws/{name}/` with its own `versions.tf`
@@ -69,6 +71,7 @@ components/
       variables.tf
       outputs.tf
       versions.tf
+      README.md            # prose, plus the generated inputs/outputs block
       modules/tenant/      # sub-module for multi-tenant components
 modules/
   aws/
@@ -94,11 +97,11 @@ live/
 1. `task check` — the whole pre-push sequence, listed below with what only CI runs
 2. `task plan ACCOUNT=workload-development REGION=us-east-1 ENVIRONMENT=development COMPONENT=<name>` — dry-run against development
 
-`task check` runs CI's formatting (`tofu fmt` and `terragrunt hcl format`), validation, lint, `tofu test` suites, gates and their self-tests, the gates' coverage floor (it needs coverage.py), and the credential-less render of every leaf. CI also runs what it does not: checkov and zizmor, the locked providers' vulnerability scan (`task provider-vulns` runs it, given govulncheck and the network), the required-inputs check (`terragrunt hcl validate --inputs`), the PR plan, which needs the plan role, and the tenant re-render, which needs the Platform CRs from other repositories. The individual steps (`fmt:check`, `validate`, `lint`, `test`, `gates`, `coverage`, `evaluate`) stay available for a faster loop on one of them.
+`task check` runs CI's formatting (`tofu fmt` and `terragrunt hcl format`), the component READMEs' generated blocks (it needs terraform-docs, at the version ci.yml installs), validation, lint, `tofu test` suites, gates and their self-tests, the gates' coverage floor (it needs coverage.py), and the credential-less render of every leaf. CI also runs what it does not: checkov and zizmor, the locked providers' vulnerability scan (`task provider-vulns` runs it, given govulncheck and the network), the required-inputs check (`terragrunt hcl validate --inputs`), the PR plan, which needs the plan role, and the tenant re-render, which needs the Platform CRs from other repositories. The individual steps (`fmt:check`, `docs:check`, `validate`, `lint`, `test`, `gates`, `coverage`, `evaluate`) stay available for a faster loop on one of them.
 
 ## CI/CD
 
-- `ci.yml` — PRs: placeholders gate, fmt, validate (per-component matrix), tofu test, tflint, checkov, the locked providers' vulnerability scan, terragrunt evaluate (live-leaf render), mock-outputs cross-check, smoke-outputs cross-check, plan matrix (`workload-development` leaves only — the one account its plan role reaches)
+- `ci.yml` — PRs: placeholders gate, fmt, the component READMEs' generated blocks, validate (per-component matrix), tofu test, tflint, checkov, the locked providers' vulnerability scan, terragrunt evaluate (live-leaf render), mock-outputs cross-check, smoke-outputs cross-check, plan matrix (`workload-development` leaves only — the one account its plan role reaches)
 - `deploy.yml` — manual dispatch: account/region/environment/component, plan or apply. A `plan` job saves the plan and shows it in the job summary; for an apply, an `apply` job in the same environment applies exactly that file, so production approves before the plan and again before the apply. An apply takes one component; `component=all` only plans
 - `destroy.yml` — manual dispatch: development/staging only, requires confirmation string
 - `drift.yml` — scheduled weekday drift detection on production + staging (matrix auto-discovered), creates GitHub issues; turned off in the repository's Actions settings until the first account's plan role is recorded (`docs/operations.md`, arming drift detection)

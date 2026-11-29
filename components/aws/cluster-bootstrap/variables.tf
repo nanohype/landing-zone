@@ -190,7 +190,7 @@ variable "enable_agent_platform" {
 }
 
 variable "enable_managed_monitoring" {
-  description = "Stamp the Amazon Managed Grafana workspace URL (read from the SSM parameter the managed-monitoring component writes under /eks-agent-platform/<cluster-name>/managed-monitoring/) onto the cluster Secret, where the dashboards ApplicationSet injects it into the Grafana CR. Opt-in (default false), mirroring enable_eval_runtime: set true only on a cluster whose managed-monitoring component has already applied and published the parameter — a default-true fails the SSM read on any cluster that doesn't run managed-monitoring. Left false, the dashboards Grafana CR renders without an external URL."
+  description = "Stamp the Amazon Managed Grafana workspace URL (read from the SSM parameter the managed-monitoring component writes under `/eks-agent-platform/<cluster-name>/managed-monitoring/`) onto the cluster Secret, where the dashboards ApplicationSet injects it into the Grafana CR. Opt-in (default false), mirroring enable_eval_runtime: set true only on a cluster whose managed-monitoring component has already applied and published the parameter — a default-true fails the SSM read on any cluster that doesn't run managed-monitoring. Left false, the dashboards Grafana CR renders without an external URL."
   type        = bool
   default     = false
 }
@@ -203,19 +203,19 @@ variable "enable_eval_runtime" {
 }
 
 variable "enable_velero_backup" {
-  description = "Stamp the Velero backup bucket (read from the SSM parameter cluster-addons writes under /eks-agent-platform/<cluster-name>/cluster-addons/velero_bucket) onto the cluster Secret as the velero/backup-bucket annotation, where the addons-velero ApplicationSet reads it as the backup storage location. Opt-in (default false); enable on backup-bearing clusters (staging/production) after cluster-addons has applied with velero_enabled — the enabling live leaves order cluster-addons before cluster-bootstrap. Leave false on clusters without Velero (development/hub), which the addons-velero generator does not target."
+  description = "Stamp the Velero backup bucket (read from the SSM parameter cluster-addons writes under `/eks-agent-platform/<cluster-name>/cluster-addons/velero_bucket`) onto the cluster Secret as the velero/backup-bucket annotation, where the addons-velero ApplicationSet reads it as the backup storage location. Opt-in (default false); enable on backup-bearing clusters (staging/production) after cluster-addons has applied with velero_enabled — the enabling live leaves order cluster-addons before cluster-bootstrap. Leave false on clusters without Velero (development/hub), which the addons-velero generator does not target."
   type        = bool
   default     = false
 }
 
 variable "enable_external_dns" {
-  description = "Stamp this environment's primary domain (read from the SSM parameter the dns component writes under /eks-agent-platform/<environment>/dns/domain_filter) onto the cluster Secret as the external-dns/domain-filter annotation, where the addons-external-dns ApplicationSet reads it to scope external-dns to the environment's Route53 zone. Opt-in (default false); enable on clusters with a hosted zone (development/staging/production) after the dns component has applied — the enabling live leaves order dns before cluster-bootstrap. Leave false on the hub, which runs no external-dns."
+  description = "Stamp this environment's primary domain (read from the SSM parameter the dns component writes under `/eks-agent-platform/<environment>/dns/domain_filter`) onto the cluster Secret as the external-dns/domain-filter annotation, where the addons-external-dns ApplicationSet reads it to scope external-dns to the environment's Route53 zone. Opt-in (default false); enable on clusters with a hosted zone (development/staging/production) after the dns component has applied — the enabling live leaves order dns before cluster-bootstrap. Leave false on the hub, which runs no external-dns."
   type        = bool
   default     = false
 }
 
 variable "enable_argo_workflows" {
-  description = "Stamp the Argo Workflows artifact bucket (read from the SSM parameter cluster-addons writes under /eks-agent-platform/<cluster-name>/cluster-addons/argo_workflows_bucket) onto the cluster Secret as the argo-workflows/artifact-bucket annotation, where the argo-workflows ApplicationSet reads it as the S3 artifact repository. Opt-in (default false); enable on clusters running Argo Workflows after cluster-addons has applied with argo_workflows_enabled — the enabling live leaves order cluster-addons before cluster-bootstrap. Leave false where Argo Workflows is not run, whose generator does not target those clusters."
+  description = "Stamp the Argo Workflows artifact bucket (read from the SSM parameter cluster-addons writes under `/eks-agent-platform/<cluster-name>/cluster-addons/argo_workflows_bucket`) onto the cluster Secret as the argo-workflows/artifact-bucket annotation, where the argo-workflows ApplicationSet reads it as the S3 artifact repository. Opt-in (default false); enable on clusters running Argo Workflows after cluster-addons has applied with argo_workflows_enabled — the enabling live leaves order cluster-addons before cluster-bootstrap. Leave false where Argo Workflows is not run, whose generator does not target those clusters."
   type        = bool
   default     = false
 }

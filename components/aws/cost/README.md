@@ -1,0 +1,31 @@
+# cost
+
+## Inputs and outputs
+
+<!-- BEGIN_TF_DOCS -->
+### Inputs
+
+| Name | Description | Type | Default | Required |
+| ---- | ----------- | ---- | ------- | :------: |
+| environment | Environment name (development, staging, production) | `string` | n/a | yes |
+| monthly\_budget\_limit | Monthly budget limit in USD | `number` | n/a | yes |
+| region | AWS region | `string` | n/a | yes |
+| team | Owning team for this component | `string` | n/a | yes |
+| anomaly\_threshold | Dollar threshold for anomaly alerts | `number` | `100` | no |
+| budget\_alert\_emails | Email addresses for budget notifications | `list(string)` | `[]` | no |
+| budget\_alert\_thresholds | Percentage thresholds for budget alerts | `list(number)` | <pre>[<br/>  50,<br/>  80,<br/>  100,<br/>  120<br/>]</pre> | no |
+| enable\_anomaly\_detection | Enable AWS Cost Anomaly Detection | `bool` | `true` | no |
+| enable\_tenant\_anomaly\_detection | Enable per-tenant cost anomaly detection | `bool` | `false` | no |
+| tags | Additional tags | `map(string)` | `{}` | no |
+| tenant\_anomaly\_threshold | Dollar threshold for tenant anomaly alerts | `number` | `100` | no |
+| tenant\_names | Set of tenant names for per-tenant anomaly monitoring | `set(string)` | `[]` | no |
+
+### Outputs
+
+| Name | Description |
+| ---- | ----------- |
+| anomaly\_monitor\_arn | Cost anomaly monitor ARN |
+| anomaly\_subscription\_arn | Cost anomaly subscription ARN |
+| budget\_id | The ID of the monthly budget |
+| budget\_name | The name of the monthly budget |
+<!-- END_TF_DOCS -->

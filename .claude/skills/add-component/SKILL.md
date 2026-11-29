@@ -3,7 +3,7 @@ name: add-component
 description: Scaffold a new infrastructure component with all required files
 argument-hint: <component-name>
 user-invocable: true
-allowed-tools: Bash(task check), Bash(task validate), Bash(task gates)
+allowed-tools: Bash(task check), Bash(task validate), Bash(task gates), Bash(task docs)
 ---
 
 Scaffold a new component named `$ARGUMENTS`.
@@ -84,8 +84,10 @@ Scaffold a new component named `$ARGUMENTS`.
    variable validations — and locate policy statements by `Sid` rather than by
    position so reordering cannot mask a regression.
 
-7. **Run the gates**: `task check` — formatting, validation, lint, the `tofu test`
-   suites, and every gate under `scripts/` with its self-test. CI runs all of it, and
+7. **Run the gates**: `task docs`, which gives the component its README with the
+   generated inputs and outputs block, then `task check` — formatting, the README
+   blocks, validation, lint, the `tofu test` suites, and every gate under `scripts/`
+   with its self-test. CI runs all of it, and
    also checkov and zizmor, the locked providers' vulnerability scan, the
    required-inputs check, the PR plan and the tenant re-render.
 

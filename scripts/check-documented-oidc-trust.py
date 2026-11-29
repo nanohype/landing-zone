@@ -44,6 +44,13 @@ requirement removes the permission.
 A bare `:*` is rejected even if someone adds it to the defaults, because the
 documentation claim this protects is that the estate does not trust one.
 
+A claim written as one placeholder, as in `repo:<org>/<repo>:<claim>`, is the
+shape of a subject rather than a claim, and passes: it names nothing a role
+could trust. The claims variables' own descriptions write the subject that way,
+and terraform-docs renders them into the component's README. A placeholder
+inside a claim, such as `environment:<name>`, is still a claim, held to the
+permitted set.
+
 A LIMITATION, stated because it constrains how the docs may be written: this
 cannot distinguish use from mention. Prose that quotes a bare `:*` in order to
 warn against it is indistinguishable from prose asserting it, so the rule is that
@@ -78,6 +85,8 @@ REQUIRED_LIST = re.compile(
     r"var\.plan_allowed_subject_claims\s*==\s*tolist\(\[(?P<body>[^\]]*)\]\)",
 )
 QUOTED = re.compile(r'"([^"]+)"')
+# A claim that is one placeholder, `<claim>`: the subject's shape, not a claim.
+PLACEHOLDER_CLAIM = re.compile(r"<[A-Za-z][A-Za-z_-]*>")
 
 
 def permitted_claims() -> set[str]:
@@ -94,6 +103,8 @@ def permitted_claims() -> set[str]:
 def claim_permitted(claim: str, permitted: set[str]) -> bool:
     if claim == "*":
         return False  # never documentable, whatever the defaults say
+    if PLACEHOLDER_CLAIM.fullmatch(claim):
+        return True  # names no claim, so it trusts nothing
     for p in permitted:
         if p.endswith("*") and claim.startswith(p[:-1]):
             return True

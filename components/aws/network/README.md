@@ -181,3 +181,51 @@ centralized egress (zero NAT, default route to the TGW), the adopt happy path ag
 table shaped the way `aws_route_table` returns one, adopt with transit-gateway egress, and each
 preflight failure (subnet in the wrong VPC, a blackholed default route), plus the mode-conflict rejections, the IPAM netmask range
 guard, and the in-between `nat_gateways` rejection.
+
+## Inputs and outputs
+
+<!-- BEGIN_TF_DOCS -->
+### Inputs
+
+| Name | Description | Type | Default | Required |
+| ---- | ----------- | ---- | ------- | :------: |
+| environment | Environment name (development, staging, production) | `string` | n/a | yes |
+| region | AWS region the component deploys into; scopes the availability-zone lookup. | `string` | n/a | yes |
+| team | Owning team for this component | `string` | n/a | yes |
+| adopt\_private\_subnet\_ids | Private subnet IDs in the adopted VPC (adopt mode). Required, non-empty, when network\_mode = adopt. | `list(string)` | `[]` | no |
+| adopt\_public\_subnet\_ids | Public subnet IDs in the adopted VPC (adopt mode). Empty is valid for a private-only cluster. | `list(string)` | `[]` | no |
+| adopt\_vpc\_id | VPC ID to adopt (adopt mode). Required when network\_mode = adopt. | `string` | `""` | no |
+| availability\_zone\_ids | Optional allowlist of availability zone IDs (use1-az1, not us-east-1a), in preference<br/>order. Empty (the default) keeps the first max\_azs zones the region returns, by name. Set,<br/>the subnets are built in its first max\_azs IDs, in order, and subnet i sits in the i-th.<br/>An ID names the same physical zone in every account while a zone name is remapped per<br/>account, so pinning the same IDs on the network-owner and workload VPCs lands them in the<br/>same zones, and a zone AWS adds to the region later never joins the set on its own. For<br/>an EKS VPC in us-east-1, leave use1-az3 out: EKS does not accept it for control-plane<br/>subnets. Setting this on an already-applied VPC can move its subnets — review the plan. | `list(string)` | `[]` | no |
+| centralized\_egress | Route private egress through the transit gateway to a central egress VPC instead of<br/>a local NAT gateway (create mode). false (default) = local NAT. true = zero NAT<br/>gateways; the private default route (0.0.0.0/0) points at the TGW. Requires<br/>transit\_gateway\_id. | `bool` | `false` | no |
+| enable\_eks\_interface\_endpoint | Create the EKS API interface endpoint (private DNS for `eks.<region>.amazonaws.com`).<br/>Keep enabled for normal clusters. Set FALSE for a provisioning hub (an eks-fleet<br/>management cluster that vends other clusters from inside this VPC): the endpoint's<br/>private DNS creates a private hosted zone for `eks.<region>.amazonaws.com` that owns<br/>the whole subtree, so it shadows the IRSA OIDC issuer `oidc.eks.<region>.amazonaws.com`<br/>(NXDOMAIN) — which breaks data.tls\_certificate when the in-VPC runner provisions a<br/>cluster's OIDC provider. With it off, the EKS API resolves publicly via NAT. | `bool` | `true` | no |
+| enable\_flow\_logs | Enable VPC flow logs to CloudWatch (create mode; the owner logs an adopted VPC) | `bool` | `false` | no |
+| enable\_interface\_endpoints | Create the interface endpoint set — ecr.api, ecr.dkr, secretsmanager, ssm, sts, eks-auth, aps-workspaces, and eks (create mode). Paid per endpoint per AZ plus data processing, so a minimal-footprint VPC leaves them off and reaches those services over NAT; turn on for private connectivity. Default on. Inert in adopt mode (the owner runs endpoints). | `bool` | `true` | no |
+| enable\_s3\_gateway\_endpoint | Create the S3 gateway endpoint (create mode). Free — no hourly or data-processing charge — and keeps S3/ECR-layer traffic in-VPC, so it is worth keeping on even for a minimal-footprint VPC. Default on. Inert in adopt mode (the owner runs endpoints). | `bool` | `true` | no |
+| ipam\_netmask\_length | Netmask length of the VPC CIDR to allocate from ipam\_pool\_id (e.g. 16 for a /16). 0 (default) = unused (literal allocation). | `number` | `0` | no |
+| ipam\_pool\_id | IPAM pool the VPC CIDR is drawn from (create mode). Empty (default) = literal<br/>allocation from vpc\_cidr. When set, the VPC CIDR is allocated from this pool at<br/>ipam\_netmask\_length and subnet blocks are carved from the pool's previewed CIDR.<br/>Cross-account, this is the org IPAM env sub-pool shared in over RAM. | `string` | `""` | no |
+| max\_azs | Maximum number of availability zones to use | `number` | `3` | no |
+| nat\_gateways | Number of NAT gateways for local egress. Must be either 1 (a single shared NAT gateway —<br/>lowest cost, no per-AZ redundancy) or max\_azs (one NAT gateway per zone — full HA). An<br/>in-between count is not supported: the VPC module ties NAT-gateway count to subnet count,<br/>so it builds one shared NAT or one per AZ, never an arbitrary number. Ignored under<br/>centralized\_egress (0 NAT gateways). The value equals the number of NAT gateways actually<br/>deployed. | `number` | `1` | no |
+| network\_mode | create — this component owns a VPC: it builds the VPC, subnets, endpoints, egress,<br/>and the ELB role tags (the default).<br/><br/>adopt — this component participates in a VPC it does not own (a shared VPC in the<br/>same account, or one shared cross-account via AWS RAM). It builds nothing: it<br/>resolves vpc\_id / subnets / CIDR / AZs from the adopt\_* inputs and re-exports them<br/>through the same outputs, so a consuming cluster wires against one interface either<br/>way. The owner (a shared-network account) runs the VPC, the endpoints, and the<br/>subnet tagging. | `string` | `"create"` | no |
+| tags | Additional tags | `map(string)` | `{}` | no |
+| transit\_gateway\_id | Transit gateway the VPC attaches to (create mode). Empty (default) = no attachment,<br/>local NAT egress only. When set, a TGW VPC attachment is placed on the private<br/>subnets and a 10.0.0.0/8 route to the TGW is added to every private route table so<br/>the VPC reaches the rest of the org's address space. Requires an IPAM-allocated CIDR<br/>(a TGW route domain needs non-overlapping, IPAM-governed prefixes). | `string` | `""` | no |
+| vpc\_cidr | CIDR block for the VPC (create mode, literal allocation). Mutually exclusive with ipam\_pool\_id. | `string` | `"10.0.0.0/16"` | no |
+
+### Outputs
+
+| Name | Description |
+| ---- | ----------- |
+| nat\_gateway\_ids | List of NAT Gateway IDs (empty under centralized\_egress or in adopt mode) |
+| network | The VPC placement facts as one coherent object, for consumers that place resources<br/>into this VPC (workload components such as druid and pipeline). Bundling ids,<br/>ownership, and AZ coverage together makes the relationship checkable at the source:<br/>the subnets are either built by this module (create) or asserted to reside in vpc\_id<br/>(adopt — see adopt.tf's per-subnet postconditions), so a consumer that takes this<br/>object whole cannot receive a vpc\_id / subnet triple that disagrees. ownership\_mode is<br/>create when this account owns the VPC, adopt when it participates in a VPC owned by<br/>another account (the participant mints its own security groups; the owner runs the VPC,<br/>endpoints, and egress). AZ names (private\_subnet\_azs) are account-local — cross-account<br/>consumers must key on private\_subnet\_az\_ids, which are stable across accounts. Adding a<br/>future network fact (an IPv6 CIDR, a per-AZ subnet map) is an additive field here, not a<br/>new scalar every consumer must re-wire. |
+| network\_mode | The mode this component ran in (create \| adopt). Consumers derive subnet-tagging ownership from it: create stamps its own subnet tags; adopt defers tagging to the VPC owner. |
+| private\_route\_table\_ids | List of private route table IDs — not 1:1 with subnets. Create mode collapses to a single shared table when nat\_gateways = 1; adopt mode resolves one table per adopted subnet, which repeats when subnets share a table. Consumers must de-duplicate before assuming a per-subnet relationship. |
+| private\_subnet\_az\_ids | AWS AZ IDs (e.g. use1-az1) of the private subnets, in the same order as private\_subnet\_ids. AZ IDs are cross-account-stable — AZ names map to different physical zones per account — so cross-account consumers must key on these, not private\_subnet\_azs. |
+| private\_subnet\_azs | Availability zones of the private subnets, in the same order as private\_subnet\_ids |
+| private\_subnet\_ids | List of private subnet IDs |
+| public\_route\_table\_ids | List of public route table IDs (empty in adopt mode) |
+| public\_subnet\_az\_ids | AWS AZ IDs (e.g. use1-az1) of the public subnets, in the same order as public\_subnet\_ids. Cross-account-stable, unlike public\_subnet\_azs (names). |
+| public\_subnet\_azs | Availability zones of the public subnets, in the same order as public\_subnet\_ids |
+| public\_subnet\_ids | List of public subnet IDs |
+| vpc\_cidr\_block | The CIDR block of the VPC |
+| vpc\_endpoints\_sg\_id | Security group ID for the interface VPC endpoints (null in adopt mode, or when enable\_interface\_endpoints is false — a gateway-only VPC runs no interface endpoints and needs no SG) |
+| vpc\_id | The ID of the VPC |
+<!-- END_TF_DOCS -->
