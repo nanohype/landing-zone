@@ -1,9 +1,12 @@
 # Manual end-to-end: provision a real EKS substrate, install the operator,
-# deploy one tenant via GitOps, assert real-IRSA + cloudgov, tear it all down.
+# deploy one tenant via GitOps, assert tenant-role conformance + cloudgov, tear
+# it all down.
 #
 # workflow_dispatch ONLY — never scheduled — because each run provisions real,
-# billable AWS. scripts/e2e.sh always tears down (EXIT trap), so a failed run
-# does not leave billing on.
+# billable AWS. scripts/e2e.sh tears down from an EXIT trap, so a failed step
+# still tears down, and its zero-billable check fails the run on anything left
+# billing. A cancelled run, or one stopped by timeout-minutes, is killed before
+# that teardown can finish: check the account after one.
 #
 # Requires, on the `e2e` GitHub Environment:
 #   secrets.E2E_AWS_ROLE_ARN — an OIDC role in the target account with rights to

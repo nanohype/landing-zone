@@ -18,11 +18,11 @@ include "envcommon" {
 # changes without a re-render cannot leave the declaration and the provisioned
 # stores disagreeing.
 #
-# The selection is empty here — no tenant is promoted to this environment yet —
-# so the rendered map is empty and the component provisions nothing. Adding a
-# name to the selection file is the whole act.
+# Read as a file rather than inlined so the diff of a substrate change is the
+# rendered map itself, and so this leaf holds no datastore facts to drift from
+# the CR.
 #
 # Environment-specific overrides land here.
 inputs = {
-  tenants = {}
+  tenants = jsondecode(file("${get_terragrunt_dir()}/tenants.generated.json"))
 }

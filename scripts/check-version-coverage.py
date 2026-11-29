@@ -125,6 +125,15 @@ PIN_PATTERNS = [
         re.compile(r"^\.tflint-aws\.hcl$"),
         re.compile(r"^[ \t]*version[ \t]*=[ \t]*\"\d+\.\d+\.\d+\"", re.M),
     ),
+    (
+        # A full semver as a variable's default is a version pin: a helm_release
+        # takes `version = var.<name>`, so the default is the chart version a
+        # leaf that sets nothing installs. The terraform manager reads module
+        # and provider versions, never a variable's default.
+        "version variable default",
+        re.compile(r"(?:^|/)variables\.tf$"),
+        re.compile(r"^[ \t]*default[ \t]*=[ \t]*\"v?\d+\.\d+\.\d+\"", re.M),
+    ),
 ]
 
 # Generated artifacts. A finding against generated content routes to the source

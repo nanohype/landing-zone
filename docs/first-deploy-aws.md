@@ -500,8 +500,10 @@ logging while one exists: a debug run traces the value of a variable, unmasked. 
 
 A single manual command provisions a throwaway substrate, installs the operator,
 deploys a tenant via GitOps, asserts tenant-role + cloudgov conformance, and tears
-everything down — always, even on failure (an EXIT trap), so a broken run never
-leaves billing on:
+everything down. Teardown runs from an EXIT trap, so a failing step or Ctrl-C
+still tears down, and a zero-billable check at its end fails the run and names
+anything left billing. A run killed outright, such as a cancelled or timed-out
+workflow run, stops before teardown finishes, so check the account after one:
 
 ```bash
 E2E_ACCOUNT_ID=<account-id> AWS_PROFILE=workload-<env> task e2e
