@@ -4,6 +4,6 @@ output "tenant_datastores" {
 }
 
 output "tenant_kms_key_arns" {
-  description = "Per-tenant customer-managed key ARN, keyed by tenant id. Also published to SSM under `/eks-agent-platform/<cluster>/tenant-substrate/<tenant>/kms_key_arn`, where the operator reads it to scope the tenant role's KMS grant."
+  description = "Per-tenant customer-managed key ARN, keyed by tenant id. Also published to SSM under `/eks-agent-platform/<cluster>/tenant-substrate/<tenant>/kms_key_arn`, where the operator reads it into the tenant role's tenant-key-access inline policy, which names that one key ARN."
   value       = { for k, m in module.tenant : k => m.kms_key_arn }
 }

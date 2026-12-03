@@ -19,9 +19,12 @@
 #      ever over-broad again — defence in depth behind the exact-ARN scoping the
 #      operator applies.
 #
-# The operator grants GenerateDataKey/Decrypt/DescribeKey on this ARN and nothing
-# else, so one tenant's key is unusable by another regardless of what their
-# policies say.
+# A tenant reaches this key through the operator's tenant-key-access inline
+# policy, which allows GenerateDataKey/Decrypt/DescribeKey on this one ARN and
+# nothing else. The key has no explicit policy, so AWS applies its default key
+# policy: the account root holds kms:*, and any identity policy in the account
+# that names the key authorizes its use. Keeping one tenant's key out of another
+# tenant's reach rests on that exact-ARN scoping, not on the key policy.
 #
 # Deliberately NOT re-keyed onto here: the object stores (SSE-S3) and Aurora
 # storage (the AWS-managed RDS key). Both are already encrypted at rest, moving

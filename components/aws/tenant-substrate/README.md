@@ -25,5 +25,5 @@
 | Name | Description |
 | ---- | ----------- |
 | tenant\_datastores | Per-tenant datastore identifiers keyed by tenant id, then by datastore name — kind, ARN, connection endpoint, and (relational only) the RDS-managed master-secret ARN. Relational secret ARNs are also published to SSM under `/eks-agent-platform/<cluster>/tenant-substrate/`, where the operator reads them to scope each tenant's Secrets Manager grant to its own secret. |
-| tenant\_kms\_key\_arns | Per-tenant customer-managed key ARN, keyed by tenant id. Also published to SSM under `/eks-agent-platform/<cluster>/tenant-substrate/<tenant>/kms_key_arn`, where the operator reads it to scope the tenant role's KMS grant. |
+| tenant\_kms\_key\_arns | Per-tenant customer-managed key ARN, keyed by tenant id. Also published to SSM under `/eks-agent-platform/<cluster>/tenant-substrate/<tenant>/kms_key_arn`, where the operator reads it into the tenant role's tenant-key-access inline policy, which names that one key ARN. |
 <!-- END_TF_DOCS -->

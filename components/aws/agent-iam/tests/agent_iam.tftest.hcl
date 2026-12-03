@@ -532,9 +532,10 @@ run "tenant_baseline_bedrock_explicit_wildcard_is_honoured" {
 }
 
 # The model-artifacts bucket is SSE-KMS with the data CMK, so every tenant role
-# must be able to use that key through S3 (the operator's per-tenant grant is
-# PlatformId-context-scoped and cannot authorize S3's aws:s3:arn context). The
-# grant must be confined to S3 by kms:ViaService so it is not a freeform decrypt.
+# must be able to use that key through S3 (the operator's tenant-key-access
+# policy names only the tenant's own tenant-substrate key, never the data CMK).
+# The grant must be confined to S3 by kms:ViaService so it is not a freeform
+# decrypt.
 run "tenant_baseline_grants_s3_scoped_data_kms" {
   command = plan
 
@@ -557,10 +558,10 @@ run "tenant_baseline_grants_s3_scoped_data_kms" {
 # a grant it creates — so kms:CreateGrant on the operator role authorizes nothing
 # it does, and authorizes plenty it should not.
 #
-# This is the platform's own threat model, entry 3: grant decrypt on the data key
-# to an attacker-controlled tenant role. The statement that used to live here made
-# that reachable, on `key/*`, with no condition narrowing which key. Re-adding it
-# should require deleting this test and explaining why.
+# Granting decrypt on the data key to a role the operator controls is a KMS route
+# to the cross-tenant read in the eks-agent-platform threat model
+# (docs/adr/0003-threat-model.md, attack 3). Any grant-management action on the
+# operator role fails this run.
 run "operator_cannot_issue_kms_grants" {
   command = plan
 

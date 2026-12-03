@@ -670,8 +670,9 @@ run "the_rendered_development_map_is_accepted_and_provisions_every_declared_stor
     error_message = "expected eighteen rendered datastores, got ${length(flatten([for t in values(var.tenants) : t.datastores]))}"
   }
 
-  # One customer-managed key per tenant, published for the operator to scope its
-  # KMS grant to. Four tenants, four keys, whether or not each declares a store.
+  # One customer-managed key per tenant, published for the operator to name in
+  # that tenant role's tenant-key-access policy. Four tenants, four keys, whether
+  # or not each declares a store.
   assert {
     condition     = length(aws_ssm_parameter.tenant_kms_key_arn) == 4
     error_message = "one key parameter per tenant"
