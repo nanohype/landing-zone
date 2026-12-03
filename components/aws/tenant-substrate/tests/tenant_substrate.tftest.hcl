@@ -469,8 +469,9 @@ run "relational_publishes_its_master_secret_arn_and_no_other_kind_does" {
 # The key is not a datastore, so it is minted for every tenant regardless of what
 # they declare — a tenant doing envelope encryption in application code needs one
 # whether or not it also has a database. The operator cannot compose a KMS ARN
-# (AWS generates the key id), so without the published parameter there is nothing
-# to scope a grant to except a hand-written policy through extraPolicyArns.
+# (AWS generates the key id), so without the published parameter its
+# tenant-key-access policy has no key to name, and the only route to a key is a
+# hand-written policy through extraPolicyArns.
 run "every_tenant_gets_its_own_key_published_for_the_operator" {
   command = plan
 

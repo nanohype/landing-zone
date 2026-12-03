@@ -264,8 +264,8 @@ resource "aws_iam_policy" "tenant_baseline" {
           # tenant boundary. The operator's per-tenant KMS statement does not
           # reach this key: tenant-key-access is an inline policy allowing
           # GenerateDataKey/Decrypt/DescribeKey on exactly one ARN, the tenant's
-          # own tenant-substrate key, with no encryption-context condition. So
-          # this baseline grant is what authorizes the S3 path to the data CMK.
+          # own tenant-substrate key. So this baseline statement is what
+          # authorizes the S3 path to the data CMK.
           Sid    = "ModelArtifactsDataKMS"
           Effect = "Allow"
           Action = [
@@ -406,11 +406,15 @@ resource "aws_iam_role_policy" "operator" {
       # access to its own key is an IAM policy the operator writes
       # (tenant-key-access, naming exactly one key ARN), not a grant it creates.
       # CreateGrant would let the operator change who a key admits without
-      # editing the key policy, such as granting decrypt on the platform data key
-      # to a role it controls: a KMS route to the cross-tenant read in the
-      # eks-agent-platform threat model (docs/adr/0003-threat-model.md, attack 3).
-      # Without it, any CreateGrant by the operator role is anomalous by
-      # construction rather than by convention.
+      # editing the key policy, admitting even a principal in another account,
+      # which the data CMK's key policy otherwise refuses. The eks-agent-platform
+      # threat model (docs/adr/0003-threat-model.md) relies on that refusal: a
+      # bucket-policy grant to another account's principal reads no existing
+      # model artifact (attack 4) because the data CMK admits only this account
+      # and named services, and the operator holds no grant, key-policy or
+      # deletion action that could change who a key admits. Any CreateGrant call
+      # from the operator role is therefore anomalous by construction rather
+      # than by convention.
       {
         # Read + lifecycle the per-Platform session role. iam:UpdateRole is required
         # for MaxSessionDuration, which is what spec.attribution.sessionRoleMaxDurationSeconds

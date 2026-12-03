@@ -558,10 +558,10 @@ run "tenant_baseline_grants_s3_scoped_data_kms" {
 # a grant it creates — so kms:CreateGrant on the operator role authorizes nothing
 # it does, and authorizes plenty it should not.
 #
-# Granting decrypt on the data key to a role the operator controls is a KMS route
-# to the cross-tenant read in the eks-agent-platform threat model
-# (docs/adr/0003-threat-model.md, attack 3). Any grant-management action on the
-# operator role fails this run.
+# A grant can admit a principal in another account, which the data CMK's key
+# policy otherwise refuses, and the eks-agent-platform threat model
+# (docs/adr/0003-threat-model.md, attack 4) relies on that refusal. A statement
+# naming kms:CreateGrant, kms:RevokeGrant or kms:ListGrants fails this run.
 run "operator_cannot_issue_kms_grants" {
   command = plan
 
@@ -573,7 +573,7 @@ run "operator_cannot_issue_kms_grants" {
         toset(["kms:CreateGrant", "kms:RevokeGrant", "kms:ListGrants"]),
       )) > 0
     ]) == 0
-    error_message = "the operator role must hold no kms grant-management action — it makes no KMS call, and CreateGrant on the platform data key is threat-model entry 3 (grant decrypt to an attacker-controlled tenant role)"
+    error_message = "the operator role must hold no kms:CreateGrant, kms:RevokeGrant or kms:ListGrants: it issues no KMS grants, and a grant can admit a principal in another account that the data CMK's key policy refuses (eks-agent-platform docs/adr/0003-threat-model.md, attack 4)"
   }
 }
 

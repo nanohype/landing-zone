@@ -80,7 +80,7 @@ resource "aws_ssm_parameter" "tenant_kms_key_arn" {
   for_each = var.tenants
 
   name        = "/eks-agent-platform/${var.cluster_name}/tenant-substrate/${each.key}/kms_key_arn"
-  description = "ARN of this tenant's customer-managed key. Read by the eks-agent-platform operator to scope the tenant role's KMS grant to the tenant's own key."
+  description = "ARN of this tenant's customer-managed key. Read by the eks-agent-platform operator into the tenant role's tenant-key-access inline policy, which names this one key ARN."
   type        = "String"
   value       = module.tenant[each.key].kms_key_arn
   tags        = local.tags
