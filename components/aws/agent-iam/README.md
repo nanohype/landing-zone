@@ -8,7 +8,7 @@
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | cluster\_name | Full EKS cluster name this agent-platform substrate serves (e.g. development-platform). Keys the per-cluster SSM contract and the tenant/session role names the operator mints. | `string` | n/a | yes |
-| data\_kms\_key\_arn | KMS key ARN (the secrets component's data CMK) that encrypts the model-artifacts and eval-reports buckets at rest. Wired from dependency.secrets.outputs.kms\_key\_arn in the live layer; the tenant/session roles the operator mints already carry kms:Decrypt/GenerateDataKey (see the tenant ceiling grant in main.tf), and the key policy delegates to account IAM, so no key-policy edit is required for tenant access. | `string` | n/a | yes |
+| data\_kms\_key\_arn | KMS key ARN (the secrets component's data CMK) that encrypts the model-artifacts and eval-reports buckets at rest. Wired from dependency.secrets.outputs.kms\_key\_arn in the live layer; the tenant baseline policy in main.tf (Sid ModelArtifactsDataKMS) allows the tenant/session roles the operator mints kms:Decrypt/GenerateDataKey/DescribeKey on this key through S3 only (kms:ViaService), and the key policy delegates to account IAM, so no key-policy edit is required for tenant access. | `string` | n/a | yes |
 | environment | Environment name (development, staging, production) | `string` | n/a | yes |
 | oidc\_issuer | EKS cluster OIDC issuer host, no scheme (`oidc.eks.<region>.amazonaws.com/id/<id>`) | `string` | n/a | yes |
 | oidc\_provider\_arn | EKS cluster OIDC provider ARN (from the cluster component) | `string` | n/a | yes |

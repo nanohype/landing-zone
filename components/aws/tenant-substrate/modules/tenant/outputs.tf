@@ -58,6 +58,6 @@ output "datastores" {
 }
 
 output "kms_key_arn" {
-  description = "ARN of the tenant's own customer-managed key. The parent component publishes it to SSM, where the operator reads it to scope the tenant role's KMS grant — application envelope encryption (GenerateDataKey/Decrypt) and the RDS-managed master secret both resolve to this one key."
+  description = "ARN of the tenant's own customer-managed key. The parent component publishes it to SSM, where the operator reads it into the tenant role's tenant-key-access inline policy, which names this one key ARN — application envelope encryption (GenerateDataKey/Decrypt) and the RDS-managed master secret both resolve to this one key."
   value       = aws_kms_key.tenant.arn
 }

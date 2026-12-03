@@ -469,8 +469,9 @@ run "relational_publishes_its_master_secret_arn_and_no_other_kind_does" {
 # The key is not a datastore, so it is minted for every tenant regardless of what
 # they declare — a tenant doing envelope encryption in application code needs one
 # whether or not it also has a database. The operator cannot compose a KMS ARN
-# (AWS generates the key id), so without the published parameter there is nothing
-# to scope a grant to except a hand-written policy through extraPolicyArns.
+# (AWS generates the key id), so without the published parameter its
+# tenant-key-access policy has no key to name, and the only route to a key is a
+# hand-written policy through extraPolicyArns.
 run "every_tenant_gets_its_own_key_published_for_the_operator" {
   command = plan
 
@@ -670,8 +671,9 @@ run "the_rendered_development_map_is_accepted_and_provisions_every_declared_stor
     error_message = "expected eighteen rendered datastores, got ${length(flatten([for t in values(var.tenants) : t.datastores]))}"
   }
 
-  # One customer-managed key per tenant, published for the operator to scope its
-  # KMS grant to. Four tenants, four keys, whether or not each declares a store.
+  # One customer-managed key per tenant, published for the operator to name in
+  # that tenant role's tenant-key-access policy. Four tenants, four keys, whether
+  # or not each declares a store.
   assert {
     condition     = length(aws_ssm_parameter.tenant_kms_key_arn) == 4
     error_message = "one key parameter per tenant"
