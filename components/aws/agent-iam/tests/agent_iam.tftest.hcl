@@ -534,7 +534,7 @@ run "tenant_baseline_bedrock_explicit_wildcard_is_honoured" {
 # The model-artifacts bucket is SSE-KMS with the data CMK, so every tenant role
 # must be able to use that key through S3 (the operator's tenant-key-access
 # policy names only the tenant's own tenant-substrate key, never the data CMK).
-# The grant must be confined to S3 by kms:ViaService so it is not a freeform
+# The statement must be confined to S3 by kms:ViaService so it is not a freeform
 # decrypt.
 run "tenant_baseline_grants_s3_scoped_data_kms" {
   command = plan
