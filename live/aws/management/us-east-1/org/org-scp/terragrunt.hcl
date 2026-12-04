@@ -295,13 +295,12 @@ inputs = {
     # directly with ciphertext it already holds, which is the exfiltration shape and
     # not any path this platform uses.
     #
-    # This replaces a Deny that keyed on `kms:EncryptionContext:PlatformId` being
-    # null. That condition is null on EVERY S3-mediated decrypt there is, because S3
-    # supplies its own context (`aws:s3:arn`) and never a PlatformId pair — so the
-    # old form would have denied every tenant reading its own artifacts the moment it
-    # was attached. It justified itself by pointing at operator KMS grants that could
-    # not authorize an S3 operation and were removed in
-    # nanohype/eks-agent-platform#168.
+    # The condition keys on kms:ViaService being absent, not on an
+    # encryption-context key such as `kms:EncryptionContext:PlatformId` being
+    # null. S3 supplies its own context (`aws:s3:arn`: the object ARN, or the
+    # bucket ARN when an S3 Bucket Key is enabled), and this platform's S3 writes
+    # add no PlatformId pair beside it, so the encryption-context form would match
+    # EVERY S3-mediated decrypt and deny every tenant reading its own artifacts.
     #
     # Scoped by ALIAS, which exists, rather than by ManagedBy=eks-agent-platform,
     # which no key carries: the operator mints no keys. The two aliases are the
