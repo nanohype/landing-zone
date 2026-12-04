@@ -300,7 +300,8 @@ inputs = {
     # null. S3 supplies its own context (`aws:s3:arn`: the object ARN, or the
     # bucket ARN when an S3 Bucket Key is enabled), and this platform's S3 writes
     # add no PlatformId pair beside it, so the encryption-context form would match
-    # EVERY S3-mediated decrypt and deny every tenant reading its own artifacts.
+    # every S3-mediated decrypt of those objects and deny every tenant reading its
+    # own artifacts.
     #
     # Scoped by ALIAS, which exists, rather than by ManagedBy=eks-agent-platform,
     # which no key carries: the operator mints no keys. The two aliases are the
