@@ -426,9 +426,10 @@ TERRAGRUNT_ACCOUNT_ID=<workload-development account id> AWS_PROFILE=<its admin p
   task apply ACCOUNT=workload-development REGION=us-east-1 ENVIRONMENT=development COMPONENT=github-oidc
 ```
 
-Once it is applied, a `deploy.yml` run reaching this leaf (`component=all`)
-plans only the per-commit `Revision` tag there, which the boundary leaves
-writable; any other change it would make fails with `AccessDenied`. Changing
+Once it is applied, a `deploy.yml` plan of this leaf, or of `component=all`,
+shows only the per-commit `Revision` tag there, which the boundary leaves
+writable, so an apply of it goes through; any other change it would make fails
+with `AccessDenied`. Changing
 the boundary or either role is always a local apply. A `destroy.yml` run with
 `component=all` fails at this leaf and the `ecr-public-pull` leaf by design
 ([operations.md](operations.md#destroyyml----manual-destroy)). The boundary's
@@ -499,8 +500,10 @@ logging while one exists: a debug run traces the value of a variable, unmasked. 
 
 A single manual command provisions a throwaway substrate, installs the operator,
 deploys a tenant via GitOps, asserts tenant-role + cloudgov conformance, and tears
-everything down — always, even on failure (an EXIT trap), so a broken run never
-leaves billing on:
+everything down. Teardown runs from an EXIT trap, so a failing step or Ctrl-C
+still tears down, and a zero-billable check at its end fails the run and names
+anything left billing. A run killed outright, such as a cancelled or timed-out
+workflow run, stops before teardown finishes, so check the account after one:
 
 ```bash
 E2E_ACCOUNT_ID=<account-id> AWS_PROFILE=workload-<env> task e2e

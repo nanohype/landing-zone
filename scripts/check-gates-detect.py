@@ -338,6 +338,19 @@ def mutations() -> list[Mutation]:
             marker='blind_spot_key',
         ),
         Mutation(
+            "check-plan-mocks.py",
+            "a dependency admits its mocks to every plan, the one deploy.yml applies included",
+            lambda t: _edit(
+                t,
+                "live/_envcommon/aws/cluster.hcl",
+                'mock_outputs_allowed_terraform_commands = get_env("MOCK_OUTPUTS_IN_PLAN", "true")'
+                ' == "true" ? ["init", "validate", "plan", "destroy"] : ["init", "validate", "destroy"]',
+                'mock_outputs_allowed_terraform_commands = ["init", "validate", "plan", "destroy"] # '
+                + token("check-plan-mocks.py"),
+            ),
+            marker=token("check-plan-mocks.py"),
+        ),
+        Mutation(
             "check-region-consistency.py",
             # region-ok: eu-west-1 IS the injected violation — a region no tree
             # deploys into is the whole point of this control, and the region gate
@@ -374,6 +387,19 @@ def mutations() -> list[Mutation]:
                 "\nBLIND=$(jq -r '.blind_spot_output.value' outputs.json)\n",
             ),
             marker='blind_spot_output',
+        ),
+        Mutation(
+            "check-state-key-docs.py",
+            "a runbook deletes a stuck lock at a key without the leaf's path under live/",
+            # The real shape: RB-002's lock removal written against
+            # <env>/<component>, a key the backend never writes.
+            lambda t: _append(
+                t,
+                "docs/runbooks.md",
+                "\naws s3 rm s3://<account_id>-<region>-tfstate/<env>/<component>/terraform.tfstate.tflock"
+                " # " + token("check-state-key-docs.py") + "\n",
+            ),
+            marker=token("check-state-key-docs.py"),
         ),
         Mutation(
             "check-teardown-gates.py",
@@ -1223,7 +1249,7 @@ def guard_self_test() -> int:
         refuses("a gate git does not track", "not tracked by git", run_gate, tree, "check-absent.py")
         (tree / "scripts").mkdir()
         (tree / "scripts" / "check-hangs.py").write_text("import time\ntime.sleep(60)\n")
-        with mock.patch.object(sys.modules[__name__], "GATE_TIMEOUT_SECONDS", 1):
+        with mock.patch.dict(globals(), {"GATE_TIMEOUT_SECONDS": 1}):
             code, said = run_gate(tree, "check-hangs.py")
         if code != TIMEOUT_EXIT or "timed out" not in said:
             failures.append(f"a gate that never finishes: exit {code}, not {TIMEOUT_EXIT}")
@@ -1231,7 +1257,7 @@ def guard_self_test() -> int:
             why = git_unavailable()
         if not why or "could not be executed" not in why:
             failures.append(f"no git to run: reported {why!r}")
-        with mock.patch.object(sys.modules[__name__], "ROOT", tree), \
+        with mock.patch.dict(globals(), {"ROOT": tree}), \
                 mock.patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": tmp}):
             why = git_unavailable()
         if not why or "rev-parse` exited" not in why:

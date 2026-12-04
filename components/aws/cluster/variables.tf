@@ -69,9 +69,8 @@ variable "eks_addon_versions" {
     amazon-cloudwatch-observability). Pinning makes the
     addon set reproducible instead of rolling to most_recent on every apply. The
     defaults are the EKS-default versions for the default cluster_version (1.36);
-    RE-PIN THEM WHEN cluster_version CHANGES. Source current values with:
-      aws eks describe-addon-versions --kubernetes-version <ver> \
-        --query 'addons[].{n:addonName,v:addonVersions[?compatibilities[?defaultVersion==`true`]].addonVersion|[0]}'
+    RE-PIN THEM WHEN cluster_version CHANGES. Source current values with
+    ``aws eks describe-addon-versions --kubernetes-version <ver> --query 'addons[].{n:addonName,v:addonVersions[?compatibilities[?defaultVersion==`true`]].addonVersion|[0]}'``.
     An addon omitted from this map falls back to most_recent for that addon only.
   EOT
   type        = map(string)
@@ -119,7 +118,7 @@ variable "public_subnet_ids" {
 
 variable "stamp_subnet_tags" {
   description = <<-EOT
-    Stamp this cluster's kubernetes.io/cluster/<cluster>=shared ownership tag onto the
+    Stamp this cluster's `kubernetes.io/cluster/<cluster>=shared` ownership tag onto the
     shared subnets (aws_ec2_tag). true (default) when the cluster owns or shares an
     in-account VPC. Set false when the cluster adopts a VPC it does not own (a
     cross-account VPC shared over RAM): a participant cannot tag a foreign-owned

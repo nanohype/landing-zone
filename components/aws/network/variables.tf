@@ -258,11 +258,11 @@ variable "enable_interface_endpoints" {
 
 variable "enable_eks_interface_endpoint" {
   description = <<-EOT
-    Create the EKS API interface endpoint (private DNS for eks.<region>.amazonaws.com).
+    Create the EKS API interface endpoint (private DNS for `eks.<region>.amazonaws.com`).
     Keep enabled for normal clusters. Set FALSE for a provisioning hub (an eks-fleet
     management cluster that vends other clusters from inside this VPC): the endpoint's
-    private DNS creates a private hosted zone for eks.<region>.amazonaws.com that owns
-    the whole subtree, so it shadows the IRSA OIDC issuer oidc.eks.<region>.amazonaws.com
+    private DNS creates a private hosted zone for `eks.<region>.amazonaws.com` that owns
+    the whole subtree, so it shadows the IRSA OIDC issuer `oidc.eks.<region>.amazonaws.com`
     (NXDOMAIN) — which breaks data.tls_certificate when the in-VPC runner provisions a
     cluster's OIDC provider. With it off, the EKS API resolves publicly via NAT.
   EOT

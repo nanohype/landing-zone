@@ -16,7 +16,10 @@ This repo provisions and manages the platform's AWS infrastructure: networking, 
 | [Terragrunt](https://terragrunt.gruntwork.io/docs/getting-started/install/) | latest | `brew install terragrunt` |
 | [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) | v2 | `brew install awscli` |
 | [TFLint](https://github.com/terraform-linters/tflint) | latest | `brew install tflint` |
-| TFLint AWS plugin | 0.34.0 | `tflint --init -c .tflint-aws.hcl` |
+| TFLint AWS plugin | the version `.tflint-aws.hcl` pins | `tflint --init -c .tflint-aws.hcl` |
+| [Python](https://www.python.org/downloads/) | >= 3.11 | `brew install python` |
+| [coverage.py](https://coverage.readthedocs.io/) | the version `ci.yml` installs | `pip install coverage==<that version>` |
+| [terraform-docs](https://terraform-docs.io/) | the version `ci.yml` installs | `go install github.com/terraform-docs/terraform-docs@<that version>` |
 
 ## Cloud Access
 
@@ -48,7 +51,7 @@ Run the local validation suite -- no cloud credentials needed:
 task check
 ```
 
-This is the sequence CI runs: formatting, validation, lint, the `tofu test` suites, and every gate under `scripts/`. If `tflint` fails, make sure you ran `tflint --init -c .tflint-aws.hcl` to install the plugin.
+It runs formatting, the component READMEs' generated blocks, validation, lint, the `tofu test` suites, every gate under `scripts/` with its self-test, the gates' coverage floor, and the credential-less render of every leaf. CI runs all of it, and also checkov and zizmor, the locked providers' vulnerability scan, the required-inputs check, the PR plan and the tenant re-render. If `tflint` fails, make sure you ran `tflint --init -c .tflint-aws.hcl` to install the plugin.
 
 ## Your First Plan
 
@@ -87,6 +90,7 @@ Shared sub-modules used across components:
 
 - **`Taskfile.yaml`** -- task automation (`fmt`, `validate`, `lint`, `plan`, `apply`)
 - **`.tflint-aws.hcl`** -- TFLint configuration with the AWS plugin
+- **`.terraform-docs.yml`** -- how terraform-docs renders the inputs and outputs block in each component's README (`task docs`)
 - **`scripts/init-backend-aws.sh`** -- creates the S3 state backend
 
 ## Key Concepts

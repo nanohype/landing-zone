@@ -25,12 +25,12 @@ variable "oidc_provider_arn" {
 }
 
 variable "oidc_issuer" {
-  description = "EKS cluster OIDC issuer host, no scheme (oidc.eks.<region>.amazonaws.com/id/<id>)"
+  description = "EKS cluster OIDC issuer host, no scheme (`oidc.eks.<region>.amazonaws.com/id/<id>`)"
   type        = string
 }
 
 variable "operator_permissions_boundary_arn" {
-  description = "Permissions-boundary ARN for the operator role. Fleet vends MUST set this to the vend/hub boundary ARN (published in SSM as /eks-fleet/<env>/fleet-vend/vend_permissions_boundary_arn or /eks-fleet/<env>/fleet-hub/hub_permissions_boundary_arn) — the fleet roles' CreateRole gate rejects an operator role that doesn't carry it. Empty (default) = no boundary (direct terragrunt applies, where the deploy role is not boundary-gated)."
+  description = "Permissions-boundary ARN for the operator role. Fleet vends MUST set this to the vend/hub boundary ARN (published in SSM as `/eks-fleet/<env>/fleet-vend/vend_permissions_boundary_arn` or `/eks-fleet/<env>/fleet-hub/hub_permissions_boundary_arn`) — the fleet roles' CreateRole gate rejects an operator role that doesn't carry it. Empty (default) = no boundary (direct terragrunt applies, where the deploy role is not boundary-gated)."
   type        = string
   default     = ""
 }
@@ -40,9 +40,9 @@ variable "bedrock_allowed_model_ids" {
     Foundation-model IDs (IAM resource globs) the tenant BASELINE grant may invoke.
     Each entry expands to the model's foundation-model ARN (AWS-owned, any region)
     plus the account's cross-region inference profiles that route to it, so
-    bedrock:Invoke*/Converse* is scoped to exactly these models instead of
-    Resource="*". Entries are model families, not version-pinned IDs (e.g.
-    "anthropic.*"), so a new revision inside an allowed family stays covered without
+    `bedrock:Invoke*`/`Converse*` is scoped to exactly these models instead of
+    `Resource = "*"`. Entries are model families, not version-pinned IDs (e.g.
+    `anthropic.*`), so a new revision inside an allowed family stays covered without
     a policy change. This scopes the ATTACHED GRANT only; the tenant permissions
     boundary stays a broad ceiling by design (the privilege that matters is the
     grant, not the cap).
@@ -53,7 +53,7 @@ variable "bedrock_allowed_model_ids" {
     can arrive empty by accident — one rendered from a set of Platform CRs is empty
     whenever that set is.
 
-    To grant every model, write ["*"] in the list. The escape hatch stays
+    To grant every model, write `["*"]` in the list. The escape hatch stays
     expressible, and it moves to the call site where an auditor reading the config
     can see it, which an empty list never showed them.
 
@@ -117,7 +117,7 @@ variable "cluster_name" {
 }
 
 variable "data_kms_key_arn" {
-  description = "KMS key ARN (the secrets component's data CMK) that encrypts the model-artifacts and eval-reports buckets at rest. Wired from dependency.secrets.outputs.kms_key_arn in the live layer; the tenant/session roles the operator mints already carry kms:Decrypt/GenerateDataKey (see the tenant ceiling grant in main.tf), and the key policy delegates to account IAM, so no key-policy edit is required for tenant access."
+  description = "KMS key ARN (the secrets component's data CMK) that encrypts the model-artifacts and eval-reports buckets at rest. Wired from dependency.secrets.outputs.kms_key_arn in the live layer; the tenant baseline policy in main.tf (Sid ModelArtifactsDataKMS) allows the tenant/session roles the operator mints kms:Decrypt/GenerateDataKey/DescribeKey on this key through S3 only (kms:ViaService), and the key policy delegates to account IAM, so no key-policy edit is required for tenant access."
   type        = string
 }
 
@@ -141,9 +141,10 @@ variable "artifacts_backup_policy" {
     is regenerable from the substrate.
 
     Set it to bring both into the same durability substrate the tenant datastores use: the plan
-    copies recovery points to the central vault in the backup account's DR region, so the
-    artifacts survive the loss of the account that produced them. Billed — the backup itself,
-    plus the noncurrent versions it retains alongside the lifecycle rule above.
+    copies recovery points to the central vault in the backup account, so the artifacts
+    survive the loss of the account that produced them. The copy starts once the backup
+    account is provisioned; until then the recovery points stay in this account. Billed — the
+    backup itself, plus the noncurrent versions it retains alongside the lifecycle rule above.
 
     The AWS Backup S3 prerequisite is met by construction here: both buckets enable versioning
     unconditionally, so unlike the tenant object stores there is no per-bucket gate to apply.

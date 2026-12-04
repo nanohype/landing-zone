@@ -44,10 +44,8 @@ variable "monitored_quotas" {
     Quotas returns that as `UsageMetric`, and it is empty for most quotas. There
     is no dimension set that makes an alarm work without one, so this component
     fails the plan rather than creating an alarm that can never leave
-    INSUFFICIENT_DATA. Check before adding an entry:
-
-        aws service-quotas get-service-quota \
-          --service-code <svc> --quota-code <code> --query 'Quota.UsageMetric'
+    INSUFFICIENT_DATA. Check before adding an entry with
+    `aws service-quotas get-service-quota --service-code <svc> --quota-code <code> --query 'Quota.UsageMetric'`.
   EOT
   type = map(object({
     service_code = string

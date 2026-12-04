@@ -1,0 +1,33 @@
+# observability
+
+## Inputs and outputs
+
+<!-- BEGIN_TF_DOCS -->
+### Inputs
+
+| Name | Description | Type | Default | Required |
+| ---- | ----------- | ---- | ------- | :------: |
+| cluster\_name | EKS cluster name (for CloudWatch metrics) | `string` | n/a | yes |
+| environment | Environment name (development, staging, production) | `string` | n/a | yes |
+| region | AWS region | `string` | n/a | yes |
+| team | Owning team for this component | `string` | n/a | yes |
+| adopt\_topic\_arns | Central alert topic ARNs by severity (critical/warning/info), from shared-observability's sns\_topic\_arns output. Required in adopt mode; the alarms publish here instead of to local topics. | `map(string)` | `{}` | no |
+| alarm\_config | Alarm thresholds configuration | <pre>object({<br/>    cpu_utilization_threshold    = number<br/>    memory_utilization_threshold = number<br/>    node_not_ready_period        = number<br/>    api_server_error_threshold   = number<br/>  })</pre> | <pre>{<br/>  "api_server_error_threshold": 5,<br/>  "cpu_utilization_threshold": 80,<br/>  "memory_utilization_threshold": 80,<br/>  "node_not_ready_period": 300<br/>}</pre> | no |
+| alert\_email\_endpoints | Email addresses for SNS alerts (create mode only — in adopt mode, subscriptions belong to the central topics shared-observability owns). | `list(string)` | `[]` | no |
+| enable\_cluster\_alarms | Enable EKS CloudWatch alarms | `bool` | `true` | no |
+| enable\_dashboard | Enable CloudWatch dashboard | `bool` | `true` | no |
+| enable\_slo\_alarms | Declare the cluster availability SLO: the burn-rate window alarms, their pair<br/>composites, and the SLO row on the dashboard.<br/><br/>Requires the enhanced Container Insights control-plane metric set, which the<br/>cluster component enables — the SLI reads apiserver\_request\_total and<br/>apiserver\_request\_total\_5xx, the same series the API-server alarm already<br/>depends on. Rides enable\_cluster\_alarms: without the per-severity composites<br/>there is nothing for a burn-rate pair to roll up into. | `bool` | `true` | no |
+| observability\_mode | create — this component owns its alert delivery: it builds its own severity SNS topics,<br/>their CMK, and their policies, and points its alarms at them (the default).<br/><br/>adopt — this component participates in fleet-wide alert delivery it does not own. It builds<br/>no topics: it points the same alarms at the central topics shared-observability owns<br/>(adopt\_topic\_arns) and re-exports them through the same sns\_topic\_arns output, so a consumer<br/>wires against one interface either way. Alarm definitions stay local in both modes. | `string` | `"create"` | no |
+| slo\_availability\_objective | Target fraction of API-server requests that are not 5xx, measured over a<br/>rolling 30 days. The error budget is 1 - this, and a burn rate of 1.0 spends<br/>that budget exactly over the window.<br/><br/>Three nines is the default because it is the standard's default objective for<br/>an availability SLI, not because it is the right number for any particular<br/>cluster: the budget it implies is about 43 minutes of full outage per 30 days.<br/>Raising it narrows the budget and makes every burn-rate alarm fire sooner. | `number` | `0.999` | no |
+| tags | Additional tags | `map(string)` | `{}` | no |
+
+### Outputs
+
+| Name | Description |
+| ---- | ----------- |
+| alarm\_arns | List of all child CloudWatch metric alarm ARNs (state-computers; the composites below carry the notifications) |
+| alerts\_kms\_key\_arn | CMK encrypting the severity topics in create mode; empty in adopt mode, where shared-observability owns the topics and their key. A publisher that signs its own SNS calls (the AMP Alertmanager, for one) needs kms:GenerateDataKey* on this key as well as sns:Publish on the topic — without it the publish is accepted and the encrypt is denied, which surfaces nowhere. |
+| composite\_alarm\_arns | Per-cluster composite alarm ARNs by severity (critical=health-critical, warning=health-degraded) — the single notification surface per severity. |
+| dashboard\_url | CloudWatch dashboard URL |
+| sns\_topic\_arns | Map of alert topic ARNs by severity level. In create mode these are the topics this component built; in adopt mode they are the central topics it was pointed at. Same shape either way, so a consumer wires against one interface. |
+<!-- END_TF_DOCS -->

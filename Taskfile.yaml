@@ -29,6 +29,16 @@ tasks:
       - tofu fmt -check -recursive fleet/
       - terragrunt hcl format --check --diff
 
+  docs:
+    desc: Regenerate the inputs and outputs block in every component's README with terraform-docs (the version ci.yml pins)
+    cmds:
+      - scripts/component-docs.sh
+
+  docs:check:
+    desc: Fail if any component's README block differs from what terraform-docs renders, as CI's component-docs job does
+    cmds:
+      - scripts/component-docs.sh --check
+
   validate:
     desc: Validate every component, fleet vend root, and shared module
     cmds:
@@ -40,7 +50,10 @@ tasks:
           # the failure reason — capture it and surface it on abort instead of
           # swallowing it, so a broken init aborts with an explanation, not a bare
           # exit. `tofu validate` errors already print to the terminal directly.
-          if ! (cd "$dir" && tofu init -backend=false -input=false -lockfile=readonly > /dev/null 2>/tmp/tofu-init.err); then
+          # Init downloads providers and has no deadline flag. scripts/deadline.py
+          # bounds it here and in `lint` and `test`, because this file runs on Macs
+          # and macOS ships no `timeout`; at the deadline it says so in that stderr.
+          if ! (cd "$dir" && python3 "{{.ROOT_DIR}}/scripts/deadline.py" -v 10m tofu init -backend=false -input=false -lockfile=readonly > /dev/null 2>/tmp/tofu-init.err); then
             echo "init FAILED: $name"; sed 's/^/    /' /tmp/tofu-init.err; exit 1
           fi
           (cd "$dir" && tofu validate) || exit 1
@@ -50,7 +63,8 @@ tasks:
   lint:
     desc: Run tflint on components, fleet vend roots, and shared modules
     cmds:
-      - tflint --init --config "$PWD/.tflint-aws.hcl"
+      # The ruleset download has no deadline flag (see `validate`).
+      - python3 scripts/deadline.py -v 5m tflint --init --config "$PWD/.tflint-aws.hcl"
       # Gate at `notice` so every enabled rule is a hard failure. tflint severities are
       # fixed per rule (documented-variables/outputs are `notice`; unused-declaration
       # and required-version/providers are `warning`); a higher floor would let those
@@ -112,9 +126,10 @@ tasks:
         echo "All $found gate(s) and $tests self-test(s) passed."
 
   check:
-    desc: The full pre-push sequence — formatting, validation, lint, unit tests, every gate, the gates' coverage floor, and the credential-less render of every leaf
+    desc: The full pre-push sequence — formatting, the component READMEs' generated blocks, validation, lint, unit tests, every gate, the gates' coverage floor, and the credential-less render of every leaf
     cmds:
       - task: fmt:check
+      - task: docs:check
       - task: validate
       - task: lint
       - task: test
@@ -136,7 +151,7 @@ tasks:
         while IFS= read -r dir; do
           found=1
           echo "── tofu test — $dir"
-          ( cd "$dir" && tofu init -backend=false -input=false -lockfile=readonly > /dev/null && tofu test )
+          ( cd "$dir" && python3 "{{.ROOT_DIR}}/scripts/deadline.py" -v 10m tofu init -backend=false -input=false -lockfile=readonly > /dev/null && tofu test )
         done < <(git ls-files 'modules/**/tests/*.tftest.hcl' 'components/**/tests/*.tftest.hcl' 'fleet/**/tests/*.tftest.hcl' | xargs -r -n1 dirname | xargs -r -n1 dirname | sort -u)
         if [ "$found" -eq 0 ]; then
           echo "no tofu test suites found under modules/**/tests/, components/**/tests/, or fleet/**/tests/" >&2
@@ -145,17 +160,31 @@ tasks:
         echo "All tofu test suites passed."
 
   evaluate:
-    desc: Credential-less terragrunt render across every live leaf (config evaluation gate)
+    desc: Credential-less terragrunt render across every live leaf (config evaluation gate), with each leaf's state key held to the documented shape
     cmds:
       - |
         fail=0
+        keys=$(mktemp)
+        json=$(mktemp)
         while IFS= read -r leaf; do
           dir=$(dirname "$leaf")
-          if ! (cd "$dir" && TG_NON_INTERACTIVE=true terragrunt render --format json --no-auto-init > /dev/null 2>/tmp/render.err); then
-            echo "render FAILED: $dir"; tail -6 /tmp/render.err | sed 's/^/    /'; fail=1
+          if ! (cd "$dir" && TG_NON_INTERACTIVE=true terragrunt render --format json --no-auto-init > "$json" 2>/tmp/render.err); then
+            echo "render FAILED: $dir"; tail -6 /tmp/render.err | sed 's/^/    /'; fail=1; continue
           fi
+          python3 -c 'import json, sys; c = json.load(open(sys.argv[1]))["remote_state"]["config"]; print(sys.argv[2], c["bucket"], c["key"], sep="\t")' "$json" "$dir" >> "$keys" || fail=1
         done < <(git ls-files 'live/**/terragrunt.hcl' | grep '/terragrunt\.hcl$')
-        [ "$fail" -eq 0 ] && echo "All live leaves evaluate cleanly." || exit 1
+        status=1
+        if [ "$fail" -eq 0 ]; then
+          echo "All live leaves evaluate cleanly."
+          python3 scripts/check-state-key-docs.py --rendered "$keys" && status=0
+        fi
+        rm -f "$keys" "$json"
+        exit "$status"
+
+  provider-vulns:
+    desc: Scan every locked provider with govulncheck, as CI's provider-vulns job does (needs govulncheck on PATH and the network)
+    cmds:
+      - python3 scripts/provider-vulns.py
 
   # === Planning ===
 

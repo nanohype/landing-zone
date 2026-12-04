@@ -44,12 +44,12 @@ This brings the resource back to the declared state.
 
 ### Identify the Lock Holder
 
-OpenTofu uses native S3 conditional writes for locking (`use_lockfile = true`). The lock file is stored alongside the state file in S3.
+OpenTofu uses native S3 conditional writes for locking (`use_lockfile = true`). The lock is an object beside the state, at the state's key with `.tflock` appended. `live/root.hcl` keys a leaf's state by its environment and then its path under `live/`, so the leaf at `live/aws/<account>/<region>/<env>/<component>/` keeps its state at `<env>/aws/<account>/<region>/<env>/<component>/terraform.tfstate`. From the leaf's directory, `terragrunt render --format json | jq -r .remote_state.config.key` prints the key.
 
 1. Check if another `plan` or `apply` is still running (CI workflow, colleague, etc.)
 2. Check the S3 bucket for a `.tflock` file:
    ```bash
-   aws s3 ls s3://<account_id>-<region>-tfstate/<env>/<component>/
+   aws s3 ls s3://<account_id>-<region>-tfstate/<env>/aws/<account>/<region>/<env>/<component>/
    ```
 
 ### Force Unlock (if safe)
@@ -61,10 +61,10 @@ cd live/aws/<account>/<region>/<env>/<component>
 terragrunt force-unlock <lock-id>
 ```
 
-If using native S3 locking, you may need to delete the lock file directly:
+If `force-unlock` cannot release it, delete the lock object directly:
 
 ```bash
-aws s3 rm s3://<account_id>-<region>-tfstate/<env>/<component>/terraform.tfstate.tflock
+aws s3 rm s3://<account_id>-<region>-tfstate/<env>/aws/<account>/<region>/<env>/<component>/terraform.tfstate.tflock
 ```
 
 ### Prevention
@@ -78,16 +78,28 @@ aws s3 rm s3://<account_id>-<region>-tfstate/<env>/<component>/terraform.tfstate
 
 **When:** production incident requiring elevated AWS access beyond normal SSO permissions.
 
+**The role exists only where a leaf creates it.** An account has a break-glass role once its
+`break-glass` leaf names a trusted account, the management account, in `trusted_account_ids`
+and is applied. The component refuses an empty list, so if the account's leaf names none,
+there is no role to assume. Standing the role up is in
+[the component README](../components/aws/break-glass/README.md#deploy).
+
 ### Assume the Break-Glass Role
 
-1. Get the break-glass role ARN from the `break-glass` component outputs or from a platform engineer
-2. Assume the role:
+The role is `<environment>-break-glass` in the workload account, for example
+`production-break-glass`. Its ARN is the component's `role_arn` output, and the SSM parameter
+`/<environment>/break-glass/role-arn` in that account. It trusts only the accounts in
+`trusted_account_ids`, and only with MFA, so call from one of them with your MFA code:
+
+1. Assume the role:
    ```bash
    aws sts assume-role \
-     --role-arn arn:aws:iam::<account_id>:role/<break-glass-role> \
-     --role-session-name "incident-<your-name>-$(date +%Y%m%d)"
+     --role-arn arn:aws:iam::<workload_account_id>:role/<environment>-break-glass \
+     --role-session-name "incident-<your-name>-$(date +%Y%m%d)" \
+     --serial-number <your-mfa-device-arn> \
+     --token-code <current-mfa-code>
    ```
-3. Export the returned credentials:
+2. Export the returned credentials:
    ```bash
    export AWS_ACCESS_KEY_ID=<...>
    export AWS_SECRET_ACCESS_KEY=<...>
@@ -96,8 +108,13 @@ aws s3 rm s3://<account_id>-<region>-tfstate/<env>/<component>/terraform.tfstate
 
 ### During the Incident
 
-- The role has a maximum session duration (default 1 hour)
-- SNS notifications fire when the role is assumed — the security team is automatically alerted
+- The session lasts at most the leaf's `max_session_duration`, 3600 seconds (one hour) by default
+- The role has `AdministratorAccess` under a permissions boundary that denies the IAM writes
+  a session could use to outlast the incident, `sts:AssumeRole` and every `organizations:*`
+  action ([the list](../components/aws/break-glass/README.md#what-it-builds))
+- Assuming the role sends CloudTrail's `AssumeRole` record to the
+  `<environment>-break-glass-alert` SNS topic, which emails the addresses in the leaf's
+  `notification_emails`. A leaf that sets none alerts nobody
 - Document every action you take
 
 ### Post-Incident
@@ -141,24 +158,24 @@ A partial apply means some resources exist in state and in AWS. Running `destroy
 
 If the state file itself is corrupted:
 
-1. S3 versioning is enabled — list previous versions:
+1. S3 versioning is enabled — list previous versions. The key is the leaf's environment and then its path under `live/`, as [RB-002](#rb-002-state-lock-stuck) explains:
    ```bash
    aws s3api list-object-versions \
      --bucket <account_id>-<region>-tfstate \
-     --prefix <env>/<component>/terraform.tfstate
+     --prefix <env>/aws/<account>/<region>/<env>/<component>/terraform.tfstate
    ```
 2. Download a known-good version:
    ```bash
    aws s3api get-object \
      --bucket <account_id>-<region>-tfstate \
-     --key <env>/<component>/terraform.tfstate \
+     --key <env>/aws/<account>/<region>/<env>/<component>/terraform.tfstate \
      --version-id <version-id> \
      terraform.tfstate.backup
    ```
 3. Upload it as the current version:
    ```bash
    aws s3 cp terraform.tfstate.backup \
-     s3://<account_id>-<region>-tfstate/<env>/<component>/terraform.tfstate
+     s3://<account_id>-<region>-tfstate/<env>/aws/<account>/<region>/<env>/<component>/terraform.tfstate
    ```
 4. Plan to verify the restored state matches reality
 
@@ -403,3 +420,84 @@ done
 ```
 
 A leaf whose wiring broke in the move cannot pass that.
+
+---
+
+## RB-009: Cluster Alarms
+
+**When:** a cluster's alert topic delivers a notification. `<cluster>-health-critical` entering ALARM is a page, `<cluster>-health-degraded` entering ALARM is a ticket, and either one returning to OK arrives on the info topic.
+
+`<cluster>` is the EKS cluster's name, `<environment>-<cluster_name>` (for example `production-platform`), which is the `cluster` component's `cluster_name` output. Everything below is what `components/aws/observability/` builds for that cluster, in the cluster's account and region. Where a leaf sets `enable_cluster_alarms = false`, none of these alarms exist.
+
+### Where Alerts Go
+
+Only the two composite alarms notify. Each one ORs a set of child alarms that carry no action of their own, so a hard-down cluster pages once rather than once per firing alarm.
+
+| Composite | Rolls up | ALARM goes to | OK goes to |
+|-----------|----------|---------------|------------|
+| `<cluster>-health-critical` | `api-server-5xx`, `failed-nodes`, and the `fast` and `quick` SLO burn pairs | critical topic | info topic |
+| `<cluster>-health-degraded` | `node-cpu-high`, `node-memory-high`, and the `steady` and `slow` SLO burn pairs | warning topic | info topic |
+
+Which topics those are depends on the leaf's `observability_mode`:
+
+- **`create`**, the default: this account's `<cluster>-alerts-critical`, `<cluster>-alerts-warning` and `<cluster>-alerts-info`, encrypted with the `alias/<cluster>-alerts` key. Their ARNs are the `sns_topic_arns` output and the SSM parameters `/eks-agent-platform/<cluster>/observability/alerts_<severity>_topic_arn`. The critical and warning topics email each address in the leaf's `alert_email_endpoints`, the only subscription the component makes, so a leaf that lists none notifies nobody.
+- **`adopt`**: the central topics `shared-observability` owns, passed in as `adopt_topic_arns`. Their subscriptions belong to that component.
+
+### Escalation
+
+A page is a message on the critical topic and a ticket is a message on the warning topic. Whoever subscribes to those topics receives them. This repository names no pager, rota or ticket queue: routing the critical and warning topics to one is the owner's to set up.
+
+### Dashboard
+
+`<cluster>-overview`, in CloudWatch in the cluster's account and region. The leaf's `dashboard_url` output links to it, and it exists where `enable_dashboard` is on. It reads top to bottom:
+
+1. **SLO**, where the SLO alarms are on: the availability SLI against its objective over 30 days, the error budget remaining, and the 1h and 6h burn rates against the page (14.4x) and ticket (3x) lines.
+2. **Errors and traffic**: the API server's error ratio, and its request rate with 5xx.
+3. **Latency and load**: API server request duration (p50, p95, p99), and in-flight requests.
+4. **Saturation**: node CPU, node memory, and nodes with running pods.
+5. **Failure**: failed or not-ready nodes, and node network throughput.
+
+### The Alarms
+
+Every alarm reads the `ContainerInsights` namespace at the `ClusterName` dimension. The `amazon-cloudwatch-observability` EKS add-on publishes those metrics, with enhanced Container Insights on, through its agent: the `cloudwatch-agent` service account in the `amazon-cloudwatch` namespace.
+
+| Alarm | Severity | Fires when | With no data |
+|-------|----------|------------|--------------|
+| `<cluster>-api-server-5xx` | critical | `apiserver_request_total_5xx`, summed over 5 minutes, exceeds `alarm_config.api_server_error_threshold` (default 5) in 3 consecutive periods | fires |
+| `<cluster>-failed-nodes` | critical | `cluster_failed_node_count` exceeds 0 over one `alarm_config.node_not_ready_period` (default 300 seconds) | fires |
+| `<cluster>-node-cpu-high` | warning | average `node_cpu_utilization` exceeds `alarm_config.cpu_utilization_threshold` (default 80%) in 3 consecutive 5-minute periods | does not fire |
+| `<cluster>-node-memory-high` | warning | average `node_memory_utilization` exceeds `alarm_config.memory_utilization_threshold` (default 80%) in 3 consecutive 5-minute periods | does not fire |
+| `<cluster>-slo-burn-<pair>` | critical for `fast` and `quick`, warning for `steady` and `slow` | the API server availability SLO (`slo_availability_objective`, default 0.999 over 30 days) spends its error budget at or above the pair's rate over both of its windows: `fast` 14.4x over 1h and 5m, `quick` 6x over 6h and 30m, `steady` 3x over 1d and 2h, `slow` 1x over 3d and 6h | does not fire |
+
+Each SLO pair is a composite of two window alarms, `<cluster>-slo-burn-<pair>-long` and `<cluster>-slo-burn-<pair>-short`, and fires only while both do. The pairs exist where `enable_slo_alarms` is on as well as `enable_cluster_alarms`.
+
+### First Checks
+
+Start from the alarm's state reason in its CloudWatch history. A reason saying no datapoints were received means the metrics stopped, not the cluster: go to [When the Metrics Stop](#when-the-metrics-stop).
+
+**`api-server-5xx`, and the SLO burn pairs**, which count the same 5xx series:
+
+1. On the dashboard, the error ratio and request rate panels show whether errors rose or traffic fell.
+2. `aws eks describe-cluster --name <cluster> --query cluster.health` lists the control-plane issues AWS reports.
+3. An admission webhook whose service is down returns errors to every request it intercepts when its `failurePolicy` is `Fail`. List them with `kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations` and check the services they name.
+
+**`failed-nodes`:**
+
+1. `kubectl get nodes` for nodes that are not `Ready`, then `kubectl describe node <node>` for the condition behind it: memory, disk or PID pressure, or a network that is not ready.
+2. For a node Karpenter launched, `kubectl get nodeclaims` shows a claim that failed to launch or to register.
+
+**`node-cpu-high` and `node-memory-high`:**
+
+1. On the dashboard, whether one node or every node is saturated.
+2. Container Insights' pod view of the cluster names the pods using the most CPU or memory. For memory, a pod restarting with `OOMKilled` in `kubectl describe pod` points at its limit or a leak.
+3. Whether Karpenter can add capacity: each NodePool's `limits` cap what it launches (`kubectl get nodepools`).
+
+### When the Metrics Stop
+
+`api-server-5xx` and `failed-nodes` treat missing data as breaching, so a cluster that stops publishing pages as critical instead of reading healthy. The agent stops publishing when its nodes are too full to run it, when the add-on rolls back, or when its Pod Identity binding breaks:
+
+1. `aws eks describe-addon --cluster-name <cluster> --addon-name amazon-cloudwatch-observability`: expect `ACTIVE` and no health issues.
+2. `kubectl -n amazon-cloudwatch get pods`: the agent runs on every node.
+3. `aws eks list-pod-identity-associations --cluster-name <cluster> --namespace amazon-cloudwatch`: the association for `cloudwatch-agent` exists.
+
+Other components' alarms (service quotas, budgets, the break-glass delivery alarm) notify on their own topics and are outside this runbook.
