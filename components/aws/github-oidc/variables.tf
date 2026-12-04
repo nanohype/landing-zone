@@ -196,6 +196,12 @@ variable "role_name" {
   description = "Name of the GitHub Actions deploy role"
   type        = string
   default     = "github-actions-deploy"
+
+
+  validation {
+    condition     = length(var.role_name) >= 1 && length(var.role_name) <= 64
+    error_message = "role_name must be 1 to 64 characters, IAM's role-name limit."
+  }
 }
 
 variable "create_oidc_provider" {
@@ -303,6 +309,12 @@ variable "plan_role_name" {
   description = "Name of the GitHub Actions plan role"
   type        = string
   default     = "github-actions-plan"
+
+
+  validation {
+    condition     = length(var.plan_role_name) >= 1 && length(var.plan_role_name) <= 64
+    error_message = "plan_role_name must be 1 to 64 characters, IAM's role-name limit."
+  }
 }
 
 variable "plan_allowed_subject_claims" {
@@ -401,6 +413,12 @@ variable "ecr_public_pull_role_name" {
   description = "Name of the GitHub Actions ECR Public pull role"
   type        = string
   default     = "github-actions-ecr-public-pull"
+
+
+  validation {
+    condition     = length(var.ecr_public_pull_role_name) >= 1 && length(var.ecr_public_pull_role_name) <= 64
+    error_message = "ecr_public_pull_role_name must be 1 to 64 characters, IAM's role-name limit."
+  }
 }
 
 variable "ecr_public_pull_repos" {
