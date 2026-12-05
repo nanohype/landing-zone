@@ -33,7 +33,7 @@ variable "ipam_pool_id" {
 }
 
 variable "ipam_netmask_length" {
-  description = "Netmask length of the VPC CIDR to allocate from the IPAM pool (e.g. 16 for a /16)."
+  description = "Netmask length of the VPC CIDR to allocate from the IPAM pool, from 16 to 20 (16 for a /16). Subnets are carved 8 bits smaller than the VPC block, so a /20 yields /28 subnets, the smallest AWS allows."
   type        = number
   default     = 16
 

@@ -98,7 +98,7 @@ variable "ipam_pool_id" {
 }
 
 variable "ipam_netmask_length" {
-  description = "Netmask length of the VPC CIDR to allocate from ipam_pool_id (e.g. 16 for a /16). 0 (default) = unused (literal allocation)."
+  description = "Netmask length of the VPC CIDR to allocate from ipam_pool_id: 16 to 20 when ipam_pool_id is set (16 for a /16), and 0, the default, for a literal allocation. Subnets are carved 8 bits smaller than the VPC block, so a /20 yields /28 subnets, the smallest AWS allows."
   type        = number
   default     = 0
 
@@ -181,6 +181,8 @@ variable "availability_zone_ids" {
     same zones, and a zone AWS adds to the region later never joins the set on its own. For
     an EKS VPC in us-east-1, leave use1-az3 out: EKS does not accept it for control-plane
     subnets. Setting this on an already-applied VPC can move its subnets — review the plan.
+    Create mode only: an adopted VPC's subnet zones are the owner's, so adopt mode refuses it
+    (set it on shared-network instead).
   EOT
   type        = list(string)
   default     = []
@@ -251,7 +253,7 @@ variable "enable_s3_gateway_endpoint" {
 }
 
 variable "enable_interface_endpoints" {
-  description = "Create the interface endpoint set — ecr.api, ecr.dkr, secretsmanager, ssm, sts, eks-auth, aps-workspaces, and eks (create mode). Paid per endpoint per AZ plus data processing, so a minimal-footprint VPC leaves them off and reaches those services over NAT; turn on for private connectivity. Default on. Inert in adopt mode (the owner runs endpoints)."
+  description = "Create the interface endpoint set — ecr.api, ecr.dkr, secretsmanager, ssm, sts, eks-auth, aps-workspaces, and eks (create mode). Paid per endpoint per AZ plus data processing, so a minimal-footprint VPC leaves them off and reaches those services over NAT; turn on for private connectivity. Default on, but live/_envcommon/aws/network.hcl sets it false for every leaf, and a leaf that wants private connectivity sets it true. Inert in adopt mode (the owner runs endpoints)."
   type        = bool
   default     = true
 }
