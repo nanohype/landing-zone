@@ -584,6 +584,111 @@ run "each_tenant_key_is_named_for_its_own_tenant" {
   }
 }
 
+# ── the tenant key refuses every other Platform's identities ──
+#
+# The key policy keeps AWS's default account statement, so identity policies in
+# the account still authorize the key: the deployer creating the RDS-managed
+# secret and writing the cache AUTH token, and the tenant reading both and doing
+# envelope encryption through tenant-key-access. It adds one Deny, on every
+# identity the operator mints for another Platform. The Deny is evaluated below
+# the way IAM evaluates it — ArnLike's * as any run of characters, ArnNotEquals
+# as an exact match — against each principal that matters, so a pattern that
+# widens onto the deployer or narrows off a sibling tenant fails here rather
+# than in an account.
+run "tenant_key_refuses_every_other_platforms_identities" {
+  command = plan
+
+  module {
+    source = "./modules/tenant"
+  }
+
+  variables {
+    environment     = "development"
+    account_id      = "123456789012"
+    tenant_id       = "alpha"
+    cluster_name    = "development-platform"
+    vpc_id          = "vpc-0123456789abcdef0"
+    private_subnets = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    cluster_sg_id   = "sg-0123456789abcdef0"
+    node_sg_id      = "sg-0fedcba9876543210"
+    backup_policy   = "daily"
+    tags            = {}
+    datastores = [
+      { name = "sessions", kind = "cache" },
+    ]
+  }
+
+  assert {
+    condition = length(jsondecode(aws_kms_key.tenant.policy).Statement) == 2 && length([
+      for s in jsondecode(aws_kms_key.tenant.policy).Statement : s
+      if s.Effect == "Allow"
+      && s.Principal == { AWS = "arn:aws:iam::123456789012:root" }
+      && s.Action == "kms:*"
+      && s.Resource == "*"
+      && !can(s.Condition)
+    ]) == 1
+    error_message = "the key policy must be AWS's default account statement — the account root, kms:*, no condition — plus the one Deny; without that statement identity policies stop authorizing the deployer's RDS-managed secret and AUTH-token writes and the tenant's own reads"
+  }
+
+  # The Deny is whole-key and conditioned on the principal alone: a narrower
+  # action list would leave another Platform a verb, and a third condition would
+  # AND onto the two below and narrow who is refused.
+  assert {
+    condition = (
+      one([for s in jsondecode(aws_kms_key.tenant.policy).Statement : s if s.Effect == "Deny"]).Principal == { AWS = "*" }
+      && one([for s in jsondecode(aws_kms_key.tenant.policy).Statement : s if s.Effect == "Deny"]).Action == "kms:*"
+      && one([for s in jsondecode(aws_kms_key.tenant.policy).Statement : s if s.Effect == "Deny"]).Resource == "*"
+      && toset(keys(one([for s in jsondecode(aws_kms_key.tenant.policy).Statement : s if s.Effect == "Deny"]).Condition)) == toset(["ArnLike", "ArnNotEquals"])
+      && alltrue([
+        for op, keys_of in one([for s in jsondecode(aws_kms_key.tenant.policy).Statement : s if s.Effect == "Deny"]).Condition :
+        keys(keys_of) == ["aws:PrincipalArn"]
+      ])
+    )
+    error_message = "the Deny must refuse kms:* on the whole key to every principal, conditioned only on aws:PrincipalArn through ArnLike and ArnNotEquals"
+  }
+
+  assert {
+    condition = alltrue([
+      for arn, refused in {
+        # This Platform's own two identities. Its reads of the RDS-managed
+        # secret and the AUTH token, and its envelope encryption, run as these.
+        "arn:aws:iam::123456789012:role/eks-agent-platform/tenants/development-platform-alpha-tenant" = false
+        "arn:aws:iam::123456789012:role/development-platform-alpha-session"                           = false
+        # Every other Platform's: another tenant, one whose name extends this
+        # one's, another tenant's session role, and this Platform's namesake on
+        # a sibling cluster in the same account.
+        "arn:aws:iam::123456789012:role/eks-agent-platform/tenants/development-platform-beta-tenant"    = true
+        "arn:aws:iam::123456789012:role/eks-agent-platform/tenants/development-platform-alpha-b-tenant" = true
+        "arn:aws:iam::123456789012:role/development-platform-beta-session"                              = true
+        "arn:aws:iam::123456789012:role/eks-agent-platform/tenants/staging-platform-alpha-tenant"       = true
+        # Everyone the account's IAM governs alone: the deployer that creates the
+        # RDS-managed secret and writes the AUTH token, the service-linked role
+        # RDS manages the secret through, the operator, and the account root.
+        "arn:aws:iam::123456789012:role/deploy"                                                          = false
+        "arn:aws:iam::123456789012:role/aws-service-role/rds.amazonaws.com/AWSServiceRoleForRDS"         = false
+        "arn:aws:iam::123456789012:role/eks-agent-platform/development-platform-agent-platform-operator" = false
+        "arn:aws:iam::123456789012:root"                                                                 = false
+      } :
+      (
+        anytrue([
+          for pattern in flatten([one([for s in jsondecode(aws_kms_key.tenant.policy).Statement : s if s.Effect == "Deny"]).Condition.ArnLike["aws:PrincipalArn"]]) :
+          can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", arn))
+        ])
+        && !contains(flatten([one([for s in jsondecode(aws_kms_key.tenant.policy).Statement : s if s.Effect == "Deny"]).Condition.ArnNotEquals["aws:PrincipalArn"]]), arn)
+      ) == refused
+    ])
+    error_message = "the key's Deny must refuse every identity the operator mints for another Platform and nobody else: not this Platform's tenant or session role, not the deployer, RDS's service-linked role, the operator or the account root"
+  }
+
+  # The AUTH token is the cache's only credential, so storing it under this key
+  # is what makes the Deny reach the cache: a principal the key refuses cannot
+  # decrypt the token and so cannot connect.
+  assert {
+    condition     = aws_secretsmanager_secret.cache_auth["sessions"].kms_key_id == aws_kms_key.tenant.arn
+    error_message = "the cache AUTH token must be stored under the tenant key"
+  }
+}
+
 # The protected direction. Staging with the lever unset is the posture a real tenant
 # runs in: the datastore's own declaration stands, and a destroy is refused at the AWS
 # level rather than half-completing. Asserting only the permissive direction would pass
