@@ -45,22 +45,22 @@ output "network" {
 }
 
 output "vpc_id" {
-  description = "The ID of the VPC"
+  description = "The ID of the VPC: the one this component built (create) or adopt_vpc_id (adopt)."
   value       = local.resolved_vpc_id
 }
 
 output "vpc_cidr_block" {
-  description = "The CIDR block of the VPC"
+  description = "The CIDR block of the VPC: the built VPC's (create) or the adopted VPC's, read from AWS (adopt)."
   value       = local.resolved_vpc_cidr
 }
 
 output "private_subnet_ids" {
-  description = "List of private subnet IDs"
+  description = "Private subnet IDs: the ones this component built (create) or adopt_private_subnet_ids (adopt). The cluster component places the EKS cluster in them."
   value       = local.resolved_private_subnet_ids
 }
 
 output "public_subnet_ids" {
-  description = "List of public subnet IDs"
+  description = "Public subnet IDs: the ones this component built (create) or adopt_public_subnet_ids (adopt). Internet-facing load balancers go in them."
   value       = local.resolved_public_subnet_ids
 }
 
