@@ -338,6 +338,19 @@ def mutations() -> list[Mutation]:
             marker='blind_spot_key',
         ),
         Mutation(
+            "check-name-lengths.py",
+            "a role name grows past the budget its root's validation leaves",
+            # The real shape: managed-monitoring's Grafana workspace role gains a
+            # suffix, and cluster_name's bound no longer keeps it within IAM's 64.
+            lambda t: _edit(
+                t,
+                "components/aws/managed-monitoring/main.tf",
+                '"${var.cluster_name}-amg-service-role"',
+                '"${var.cluster_name}-amg-service-role-' + token("check-name-lengths.py") + '"',
+            ),
+            marker=token("check-name-lengths.py"),
+        ),
+        Mutation(
             "check-plan-mocks.py",
             "a dependency admits its mocks to every plan, the one deploy.yml applies included",
             lambda t: _edit(

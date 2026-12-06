@@ -17,6 +17,9 @@ Scaffold a new component named `$ARGUMENTS`.
      so `_envcommon` can wire them uniformly; any the component doesn't consume
      still gets declared with an inline `# tflint-ignore: terraform_unused_declarations`
      + rationale.
+     A variable that builds an IAM or S3 name also carries a `length()`
+     validation, on itself or on the composed name, so the longest name fits
+     AWS's limit: `scripts/check-name-lengths.py` fails one that can exceed it.
    - `outputs.tf` — documented outputs (empty template to start)
    - `versions.tf` — matching every existing component:
      ```hcl

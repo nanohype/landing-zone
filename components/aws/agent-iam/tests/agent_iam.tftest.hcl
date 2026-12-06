@@ -405,7 +405,9 @@ run "artifact_buckets_join_central_backup_when_asked" {
   }
 }
 
-run "over_long_cluster_name_fails_length_precondition" {
+# Refused where it enters, by cluster_name's own validation, before any bucket
+# precondition is reached.
+run "over_long_cluster_name_fails_its_validation" {
   command = plan
 
   variables {
@@ -413,8 +415,21 @@ run "over_long_cluster_name_fails_length_precondition" {
   }
 
   expect_failures = [
-    aws_s3_bucket.model_artifacts,
+    var.cluster_name,
   ]
+}
+
+run "longest_cluster_name_the_region_leaves_passes" {
+  command = plan
+
+  variables {
+    cluster_name = "aaaaaaaaaaaaaaaaaaaaaaaa" # 24 chars -> -<acct 12>-<region 9>-model-artifacts = 63
+  }
+
+  assert {
+    condition     = length(aws_s3_bucket.model_artifacts.bucket) == 63
+    error_message = "a 24-character cluster_name in us-east-1 must compose a 63-character model-artifacts bucket name, the longest S3 allows"
+  }
 }
 
 # The tenant baseline is the real Bedrock GRANT attached to every tenant role (the
