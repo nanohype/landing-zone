@@ -2030,7 +2030,11 @@ def _gone(pid: int) -> bool:
         state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True,
                                text=True, timeout=10, check=False).stdout.strip()
         return not state or state.startswith("Z")
-    return any(exited() or time.sleep(0.1) for _ in range(50))
+    for _ in range(50):
+        if exited():
+            return True
+        time.sleep(0.1)
+    return False
 
 
 def _git(root: Path, *args: str) -> None:
@@ -2534,9 +2538,10 @@ def bounded_outcomes(scratch: Path) -> list[Outcome]:
     elapsed = time.monotonic() - clock
     pid = int(started.read_text()) if started.is_file() else 0
     survived = bool(pid) and not _gone(pid)
-    _ = survived and os.kill(pid, signal.SIGKILL)
+    if survived:
+        os.kill(pid, signal.SIGKILL)
     done = run_bounded(["sh", "-c", "echo out; echo err >&2; exit 3"], timeout=60)
-    checked = "returned, where check=True must raise"
+    checked: str | None = "returned, where check=True must raise"
     try:
         run_bounded(["sh", "-c", "exit 3"], timeout=60, check=True)
     except subprocess.CalledProcessError as e:

@@ -429,7 +429,11 @@ def gone(pid: int) -> bool:
         state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True,
                                text=True, timeout=10, check=False).stdout.strip()
         return not state or state.startswith("Z")
-    return any(exited() or time.sleep(0.1) for _ in range(50))
+    for _ in range(50):
+        if exited():
+            return True
+        time.sleep(0.1)
+    return False
 
 
 def bounded_checks() -> list[str]:
@@ -446,7 +450,8 @@ def bounded_checks() -> list[str]:
         elapsed = time.monotonic() - clock
         pid = int(started.read_text()) if started.is_file() else 0
     survived = bool(pid) and not gone(pid)
-    _ = survived and os.kill(pid, signal.SIGKILL)
+    if survived:
+        os.kill(pid, signal.SIGKILL)
     done = run_bounded(["sh", "-c", "echo out; echo err >&2; exit 3"], timeout=60)
     return (expect(raised, "a command past its timeout returned instead of raising")
             + expect(elapsed < 12, f"a command with a 2s timeout took {elapsed:.0f}s to return")

@@ -1281,7 +1281,8 @@ jobs:
   # requires every mutation rejected at the mutated line by the rule it plants;
   # the mask script's self-test (synthetic ids only) holds what it masks and
   # that it never echoes a value, and shellcheck reads it, since actionlint only
-  # reads inline run: blocks.
+  # reads inline run: blocks. mypy (mypy.ini) type-checks both Python files,
+  # which nanohype/eks-gitops vendors and type-checks under its own mypy.
   workflow-id-masking:
     name: Workflows Mask Account Ids
     runs-on: ubuntu-latest
@@ -1293,9 +1294,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install pyyaml==6.0.3
+      - run: pip install pyyaml==6.0.3 mypy==2.3.1
       - run: python3 scripts/check-workflow-id-masking.py
       - run: python3 scripts/check-workflow-id-masking.py --self-test
+      - name: Typecheck
+        run: mypy
       - name: Mask script self-test
         run: |
           shellcheck scripts/mask-aws-ids.sh
