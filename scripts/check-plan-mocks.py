@@ -61,7 +61,9 @@ from _repo import repo_is_visible
 try:
     import yaml
 except ImportError:  # cli() reports it; CI installs PyYAML for this job
-    yaml = None
+    HAVE_YAML = False
+else:
+    HAVE_YAML = True
 
 ROOT = Path(__file__).resolve().parent.parent
 VAR = "MOCK_OUTPUTS_IN_PLAN"
@@ -120,13 +122,14 @@ def blocks(text: str):
 def setting_problem(value: str) -> str | None:
     """How a mock_outputs_allowed_terraform_commands value hands a mock to an applied plan."""
     if m := LITERAL.match(value):
-        lists = [commands(m.group(1))]
+        parsed = [commands(m.group(1))]
     elif m := CONDITIONAL.match(value):
-        lists = [commands(m.group(1)), commands(m.group(2))]
+        parsed = [commands(m.group(1)), commands(m.group(2))]
     else:
         return (f"is `{value}`: write it on one line, as a list that does not name plan or as "
                 f"`{GUARD} ? [...] : [...]`")
-    if any(names is None for names in lists):
+    lists = [names for names in parsed if names is not None]
+    if len(lists) < len(parsed):
         return f"is `{value}`, which names something other than quoted commands"
     if any(not names for names in lists):
         return "is an empty list, which terragrunt reads as every command, apply included"
@@ -209,7 +212,7 @@ def check(root: Path = ROOT, min_dependencies: int = MIN_DEPENDENCIES,
     if not visible:
         print(f"::error::{why}")
         return 2
-    if yaml is None:
+    if not HAVE_YAML:
         print("::error::PyYAML is not installed (pip install pyyaml), so the workflows cannot be "
               "read and this check cannot reach a verdict.")
         return 2
@@ -359,7 +362,7 @@ def self_test(runs=tuple(RUNS), meta: bool = True) -> int:
         status, output = run(check, Path(tmp), 1, 1)
     if status != 2 or "git" not in output:
         failures.append(f"a tree git does not track: exit {status}, wanted 2 naming git\n      {output}")
-    with fixture(tree()) as tmp, mock.patch(f"{__name__}.yaml", None):
+    with fixture(tree()) as tmp, mock.patch(f"{__name__}.HAVE_YAML", False):
         status, output = run(check, Path(tmp), 1, 1)
     if status != 2 or "PyYAML is not installed" not in output:
         failures.append(f"no PyYAML: exit {status}, wanted 2\n      {output}")

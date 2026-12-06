@@ -130,7 +130,7 @@ def az_prefixes(regions: set[str]) -> set[str]:
     return out
 
 
-def scan(rel: str, allowed: set[str], allowed_az: set[str]) -> list[tuple[int, str]]:
+def scan(rel: str, allowed: set[str], allowed_az: set[str]) -> tuple[list[tuple[int, str]], set[str]]:
     path = ROOT / rel
     try:
         text = path.read_text()
@@ -148,7 +148,7 @@ def scan(rel: str, allowed: set[str], allowed_az: set[str]) -> list[tuple[int, s
     # explained is usually a line or two above the sentence explaining it, so a
     # line-scoped waiver silently fails to cover the thing it was written for and
     # the author moves the comment around until the gate goes quiet.
-    waived = set()
+    waived: set[str] = set()
     for line in lines:
         if WAIVER.search(line):
             waived.update(m.group(0) for m in REGION.finditer(line))
@@ -157,9 +157,9 @@ def scan(rel: str, allowed: set[str], allowed_az: set[str]) -> list[tuple[int, s
     # A waiver naming a region that no longer appears in this file is dead, and it
     # is dead in the permissive direction: it silently pre-approves that region for
     # whatever gets added here next. Report it rather than let it sit.
-    dead_waivers = set()
+    dead_waivers: set[str] = set()
     if waived:
-        present = set()
+        present: set[str] = set()
         for line in lines:
             if WAIVER.search(line):
                 continue
@@ -167,7 +167,7 @@ def scan(rel: str, allowed: set[str], allowed_az: set[str]) -> list[tuple[int, s
             present.update(m.group(0) for m in AZ_ID.finditer(line))
         dead_waivers = {w for w in waived if w not in present and w not in allowed}
 
-    bad = []
+    bad: list[tuple[int, str]] = []
     for n, line in enumerate(lines, 1):
         for m in REGION.finditer(line):
             if m.group(0) not in allowed and m.group(0) not in waived:
