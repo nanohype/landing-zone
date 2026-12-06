@@ -409,6 +409,25 @@ run "rejects_unknown_kind" {
   expect_failures = [var.tenants]
 }
 
+# ── reject: a deletion_policy outside Retain and Delete ──
+#
+# Every store reads the policy as one answer, Retain or not, so a value outside
+# the two would read as Delete: this misspelt Retain would leave its datastore's
+# data unprotected.
+run "rejects_unknown_deletion_policy" {
+  command = plan
+
+  variables {
+    tenants = {
+      t1 = {
+        datastores = [{ name = "g", kind = "objectStore", deletion_policy = "retain" }]
+      }
+    }
+  }
+
+  expect_failures = [var.tenants]
+}
+
 # ── the operator's scoping contract: one SSM parameter per relational datastore ──
 #
 # The tenant role's Secrets Manager grant is scoped to the ARN published here.

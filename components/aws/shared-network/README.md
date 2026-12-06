@@ -165,19 +165,10 @@ will stop you if one does:
    resources. That guard protects the owner's `destroy` — it is not a guard on the unshare in
    step 2.
 
-## Inputs (selected)
+## Inputs
 
-| Input | Default | Notes |
-|-------|---------|-------|
-| `ipam_pool_id` | `""` | empty = discover the env sub-pool by tag; set to pin explicitly |
-| `ipam_netmask_length` | `16` | 16–20; subnets carve 8 bits smaller (min /28) |
-| `availability_zone_ids` | `[]` | opt-in zone-ID allowlist; set, the first `max_azs` IDs are the shared subnets' zones; empty, the first `max_azs` by name |
-| `nat_gateways` | `1` | 1/2/3 by environment; ignored under `centralized_egress` |
-| `transit_gateway_id` | `""` | required when `centralized_egress = true` |
-| `centralized_egress` | `false` | route default egress via TGW instead of local NAT |
-| `enable_vpc_endpoints` | `true` | build the private endpoint set |
-| `consumer_account_ids` | `[]` | workload accounts to RAM-share to |
-| `share_public_subnets` | `false` | also share public subnets |
+Every input and output, with its type, default and description, is listed under
+[Inputs and outputs](#inputs-and-outputs), generated from `variables.tf` and `outputs.tf`.
 
 ## Testing
 
@@ -203,7 +194,7 @@ range guard.
 | enable\_eks\_interface\_endpoint | Create the EKS API interface endpoint (private DNS for `eks.<region>.amazonaws.com`).<br/>Keep enabled for a normal cluster VPC. Set FALSE only when the shared VPC also hosts a<br/>provisioning hub that must resolve the IRSA OIDC issuer `oidc.eks.<region>.amazonaws.com`<br/>from inside the VPC (the EKS-API endpoint's private DNS would otherwise shadow it). | `bool` | `true` | no |
 | enable\_flow\_logs | Enable VPC flow logs to CloudWatch for the shared VPC (the owner logs the shared VPC on behalf of every adopting account). | `bool` | `false` | no |
 | enable\_vpc\_endpoints | Build the private endpoint set an adopting EKS cluster needs (S3 gateway + the interface endpoints). Owner-run: the adopting workload account cannot build endpoints in a VPC it does not own. | `bool` | `true` | no |
-| ipam\_netmask\_length | Netmask length of the VPC CIDR to allocate from the IPAM pool (e.g. 16 for a /16). | `number` | `16` | no |
+| ipam\_netmask\_length | Netmask length of the VPC CIDR to allocate from the IPAM pool, from 16 to 20 (16 for a /16). Subnets are carved 8 bits smaller than the VPC block, so a /20 yields /28 subnets, the smallest AWS allows. | `number` | `16` | no |
 | ipam\_pool\_id | IPAM pool the shared VPC CIDR is drawn from. Empty (default) = discover the org env<br/>sub-pool automatically by its tag (`org-ipam-<environment>`, the tag org-networking<br/>stamps on each env sub-pool) via data.aws\_vpc\_ipam\_pools. Set it explicitly to pin a<br/>specific pool — the escape hatch for when the RAM-shared pool is not tag-discoverable<br/>from this account. Cross-account, the discovered/pinned pool is the org IPAM env<br/>sub-pool shared in over RAM from the management account. | `string` | `""` | no |
 | max\_azs | Maximum number of availability zones to spread subnets across | `number` | `3` | no |
 | nat\_gateways | Number of NAT gateways for local egress. Must be either 1 (a single shared NAT gateway —<br/>lowest cost, no per-AZ redundancy) or max\_azs (one NAT gateway per zone — full HA). An<br/>in-between count is not supported: the VPC module ties NAT-gateway count to subnet count,<br/>so it builds one shared NAT or one per AZ, never an arbitrary number. Ignored under<br/>centralized\_egress (0 NAT gateways). The value equals the number of NAT gateways actually<br/>deployed. | `number` | `1` | no |

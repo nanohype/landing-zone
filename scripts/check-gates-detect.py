@@ -33,7 +33,8 @@ This harness is itself a gate and runs alongside the others. It excludes itself,
 which is a real limit rather than an oversight — nothing here positively controls
 the harness, so a break in it fails open. Its own anti-vacuity floor is the
 partial compensation: it refuses to report a pass unless it exercised a control
-for every gate the repo ships.
+for every gate the repo ships, and it refuses a second control for one gate,
+which would otherwise replace the first without a word.
 
 WHAT THE FLOOR ASSERTS
 
@@ -378,7 +379,7 @@ def mutations() -> list[Mutation]:
             "a Deny carries a multi-key Null condition, so it can never be satisfied",
             lambda t: _edit(
                 t,
-                "live/aws/management/us-east-1/org/org-scp/terragrunt.hcl",
+                "components/aws/org-scp/guardrails.tf",
                 '            Resource = "*"\n          },',
                 '            Resource = "*"\n'
                 "            Condition = {\n"
@@ -633,6 +634,23 @@ def shipped_gates() -> set[str]:
         names.add(p.name)
     names.add("no-placeholders.sh")
     return names - NOT_A_GATE
+
+
+def controls_by_gate(muts: list[Mutation]) -> dict[str, Mutation]:
+    """Each gate's one control, refusing a second. main() proves one control per
+    gate from this map, so a second control naming the same gate would replace the
+    first here: the first's proof would never run, while every count below still
+    matched the number of gates."""
+    controls: dict[str, Mutation] = {}
+    for m in muts:
+        if m.gate in controls:
+            raise AssertionError(
+                f"more than one control for {m.gate}: {controls[m.gate].what!r} and "
+                f"{m.what!r}. A gate has one control, and a second would replace the "
+                f"first unproven; keep the one that plants the gate's own violation."
+            )
+        controls[m.gate] = m
+    return controls
 
 
 def copy_tree(dest: Path) -> None:
@@ -902,7 +920,11 @@ def main() -> int:
         return 1
 
     shipped = shipped_gates()
-    controls = {m.gate: m for m in mutations()}
+    try:
+        controls = controls_by_gate(mutations())
+    except AssertionError as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
 
     # Anti-vacuity, and the reason this harness has teeth: a gate added without a
     # control here would otherwise be reported as covered by a suite that never
@@ -1234,8 +1256,9 @@ def main() -> int:
 
 def guard_self_test() -> int:
     """Each guard this harness relies on refuses what it exists to refuse: a control
-    whose anchor is gone or that changes nothing, a gate git does not track, a gate that
-    never finishes, and a tree whose tracked set cannot be read."""
+    whose anchor is gone or that changes nothing, a gate given two controls, a gate git
+    does not track, a gate that never finishes, and a tree whose tracked set cannot be
+    read."""
     failures: list[str] = []
 
     def refuses(name: str, says: str, guard, *args) -> None:
@@ -1259,6 +1282,14 @@ def guard_self_test() -> int:
                 _append, tree, "b.txt", "x")
         refuses("an append of nothing", "byte-identical", _append, tree, "a.txt", "")
         refuses("a write of what is there", "byte-identical", _write, tree, "a.txt", "alpha\n")
+        refuses("two controls for one gate", "more than one control for check-a.py",
+                controls_by_gate, [Mutation("check-a.py", "first", lambda t: None),
+                                   Mutation("check-b.py", "other", lambda t: None),
+                                   Mutation("check-a.py", "second", lambda t: None)])
+        distinct = controls_by_gate([Mutation("check-a.py", "first", lambda t: None),
+                                     Mutation("check-b.py", "other", lambda t: None)])
+        if sorted(distinct) != ["check-a.py", "check-b.py"]:
+            failures.append(f"one control per gate: kept {sorted(distinct)}, not both gates")
         refuses("a gate git does not track", "not tracked by git", run_gate, tree, "check-absent.py")
         (tree / "scripts").mkdir()
         (tree / "scripts" / "check-hangs.py").write_text("import time\ntime.sleep(60)\n")
@@ -1283,9 +1314,9 @@ def guard_self_test() -> int:
     if failures:
         print(f"check-gates-detect self-test FAILED: {len(failures)} guard(s)", file=sys.stderr)
         return 1
-    print("check-gates-detect self-test passed (11 guards: edits, appends and writes that would "
-          "test nothing, an untracked gate, a hanging gate, git missing or reading no repository, "
-          "and the citation reader).")
+    print("check-gates-detect self-test passed (12 guards: edits, appends and writes that would "
+          "test nothing, a gate given two controls, an untracked gate, a hanging gate, git missing "
+          "or reading no repository, and the citation reader).")
     return 0
 
 
