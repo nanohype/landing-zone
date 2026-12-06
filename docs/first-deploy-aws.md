@@ -386,7 +386,8 @@ component entirely if you only run locally.
 The `workload-development` leaf does the second: `managed_policy_arns =
 ["arn:aws:iam::aws:policy/AdministratorAccess"]` with `create_permissions_boundary
 = true`, which creates the `github-actions-boundary` policy and puts it on both
-the deploy and the plan role. The boundary allows everything, so
+the deploy and the plan role; the `ecr-public-pull` leaf beside it puts the same
+boundary on the ECR Public pull role. The boundary allows everything, so
 `AdministratorAccess` and `ReadOnlyAccess` stay the effective grants, and denies
 what a CI session must never do directly, as itself:
 

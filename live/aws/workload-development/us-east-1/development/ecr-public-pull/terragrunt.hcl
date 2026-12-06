@@ -7,6 +7,20 @@ include "envcommon" {
   merge_strategy = "deep"
 }
 
+# The pull role carries the boundary the github-oidc leaf beside it creates, as
+# that leaf's deploy and plan roles do. This leaf cannot create its own: the
+# boundary's name is account-global, so it takes that one by ARN. The mock ARN
+# carries this leaf's own placeholder account: the boundary is in this account
+# (scripts/check-foreign-placeholders.py).
+dependency "github_oidc" {
+  config_path = "../github-oidc"
+  mock_outputs = {
+    permissions_boundary_arn = "arn:aws:iam::111111111111:policy/github-actions-boundary"
+  }
+  mock_outputs_allowed_terraform_commands = get_env("MOCK_OUTPUTS_IN_PLAN", "true") == "true" ? ["init", "validate", "plan", "destroy"] : ["init", "validate", "destroy"]
+  mock_outputs_merge_strategy_with_state  = "shallow"
+}
+
 # The ECR Public pull role, on its own state. It is the github-oidc component
 # with the deploy and plan roles switched off, so this leaf's plan creates the
 # pull role and its inline policy and nothing else, and an apply here can never
@@ -38,4 +52,5 @@ inputs = {
   create_plan_role            = false
   create_ecr_public_pull_role = true
   ecr_public_pull_repos       = ["eks-gitops"]
+  permissions_boundary_arn    = dependency.github_oidc.outputs.permissions_boundary_arn
 }

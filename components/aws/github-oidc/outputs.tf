@@ -19,6 +19,6 @@ output "ecr_public_pull_role_arn" {
 }
 
 output "permissions_boundary_arn" {
-  description = "ARN of the permissions boundary on the deploy and plan roles: the one this component creates when create_permissions_boundary is set, otherwise permissions_boundary_arn. Null when the roles carry none."
+  description = "ARN of the permissions boundary on every role this component creates: the one it creates when create_permissions_boundary is set, otherwise permissions_boundary_arn. Null when the roles carry none."
   value       = local.permissions_boundary_arn
 }

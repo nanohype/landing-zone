@@ -1106,8 +1106,8 @@ run "ecr_public_pull_bare_wildcard_claim_rejected" {
 # The workload-development deploy role carries AdministratorAccess, and what
 # keeps that from being "every development job owns the account's CI trust" is
 # the boundary this component creates. These runs pin the four things that make
-# it a ceiling rather than a label: it is on BOTH roles (by the exact ARN the
-# policy is created under), it allows everything so the attached policies stay
+# it a ceiling rather than a label: it is on every role the leaf creates (by the
+# exact ARN the policy is created under), it allows everything so the attached policies stay
 # the grant, every deny statement is present with its exact actions and
 # resources, and AdministratorAccess or IAMFullAccess without a boundary does
 # not plan at all. Each deny's action set is pinned exactly rather than as a
@@ -1423,6 +1423,62 @@ run "administrator_access_under_a_supplied_boundary_accepted" {
     condition = (aws_iam_role.deploy[0].permissions_boundary == "arn:aws:iam::123456789012:policy/estate-ci-boundary" &&
     aws_iam_role.plan[0].permissions_boundary == "arn:aws:iam::123456789012:policy/estate-ci-boundary")
     error_message = "a supplied permissions_boundary_arn must go on both roles"
+  }
+}
+
+# The ECR Public pull role carries the same boundary as the deploy and plan
+# roles: none by default, the one this component creates, or, on an ECR Public
+# pull leaf, the github-oidc leaf's boundary supplied by ARN. That leaf creates
+# no boundary of its own: the name is account-global.
+run "ecr_public_pull_role_carries_no_boundary_by_default" {
+  command = plan
+
+  variables {
+    create_ecr_public_pull_role = true
+    ecr_public_pull_repos       = ["eks-gitops"]
+  }
+
+  assert {
+    condition     = aws_iam_role.ecr_public_pull[0].permissions_boundary == null
+    error_message = "with no boundary input, the ECR Public pull role must carry no boundary"
+  }
+}
+
+run "ecr_public_pull_role_carries_the_created_boundary" {
+  command = plan
+
+  variables {
+    managed_policy_arns         = ["arn:aws:iam::aws:policy/AdministratorAccess"]
+    create_permissions_boundary = true
+    create_ecr_public_pull_role = true
+    ecr_public_pull_repos       = ["eks-gitops"]
+  }
+
+  assert {
+    condition     = aws_iam_role.ecr_public_pull[0].permissions_boundary == "arn:aws:iam::123456789012:policy/github-actions-boundary"
+    error_message = "the ECR Public pull role must carry the boundary this component creates, as the deploy and plan roles do"
+  }
+}
+
+run "ecr_public_pull_leaf_carries_the_supplied_boundary" {
+  command = plan
+
+  variables {
+    create_deploy_role          = false
+    create_plan_role            = false
+    create_ecr_public_pull_role = true
+    ecr_public_pull_repos       = ["eks-gitops"]
+    permissions_boundary_arn    = "arn:aws:iam::123456789012:policy/github-actions-boundary"
+  }
+
+  assert {
+    condition     = aws_iam_role.ecr_public_pull[0].permissions_boundary == "arn:aws:iam::123456789012:policy/github-actions-boundary"
+    error_message = "an ECR Public pull leaf must put the boundary it is given on its role"
+  }
+
+  assert {
+    condition     = length(aws_iam_policy.boundary) == 0
+    error_message = "an ECR Public pull leaf must not create a boundary of its own: the name is account-global"
   }
 }
 
