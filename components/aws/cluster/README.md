@@ -10,7 +10,7 @@
 | environment | Environment name (development, staging, production) | `string` | n/a | yes |
 | private\_subnet\_ids | Private subnet IDs for EKS nodes | `list(string)` | n/a | yes |
 | public\_subnet\_ids | Public subnet IDs for load balancers | `list(string)` | n/a | yes |
-| region | AWS region | `string` | n/a | yes |
+| region | AWS region. Scopes the OTel collector's log-group grant, and counts in cluster\_name's bound on the account- and region-qualified bucket names other components build from the cluster's name. | `string` | n/a | yes |
 | team | Owning team for this component | `string` | n/a | yes |
 | vpc\_id | VPC ID | `string` | n/a | yes |
 | access\_entries | Extra EKS access entries for IAM principals, keyed by name. The principal<br/>that applies this component is already granted cluster-admin via<br/>enable\_cluster\_creator\_admin\_permissions, so this defaults to empty;<br/>populate it per-environment with real principal ARNs (CI roles, SSO admin<br/>roles, etc.). Do NOT put placeholder ARNs here — an invalid principal\_arn<br/>fails the apply. | `any` | `{}` | no |

@@ -208,3 +208,38 @@ run "restore_testing_created_when_enabled" {
     error_message = "each restore testing selection must test all protected resources of its type (protected_resource_arns = [\"*\"])"
   }
 }
+
+# The backup service role carries the caller's permissions boundary, and none by
+# default. An unset input reaches IAM as no boundary, never as an empty string,
+# and a value that is not a policy ARN is refused at plan rather than by IAM.
+run "backup_role_carries_no_boundary_by_default" {
+  command = plan
+
+  assert {
+    condition     = aws_iam_role.backup.permissions_boundary == null
+    error_message = "with permissions_boundary_arn unset, the backup role must carry no boundary"
+  }
+}
+
+run "backup_role_carries_the_boundary_it_is_given" {
+  command = plan
+
+  variables {
+    permissions_boundary_arn = "arn:aws:iam::123456789012:policy/platform-boundary"
+  }
+
+  assert {
+    condition     = aws_iam_role.backup.permissions_boundary == "arn:aws:iam::123456789012:policy/platform-boundary"
+    error_message = "the backup role must carry the permissions boundary it is given"
+  }
+}
+
+run "a_boundary_that_is_not_a_policy_arn_is_refused" {
+  command = plan
+
+  variables {
+    permissions_boundary_arn = "platform-boundary"
+  }
+
+  expect_failures = [var.permissions_boundary_arn]
+}

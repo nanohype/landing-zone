@@ -5,7 +5,8 @@
 resource "aws_iam_role" "config" {
   count = var.enable_config ? 1 : 0
 
-  name = "org-config-recorder"
+  name                 = "org-config-recorder"
+  permissions_boundary = local.permissions_boundary
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -224,7 +225,8 @@ resource "aws_config_conformance_pack" "this" {
 resource "aws_iam_role" "config_aggregator" {
   count = var.enable_config && var.enable_config_aggregator ? 1 : 0
 
-  name = "org-config-aggregator"
+  name                 = "org-config-aggregator"
+  permissions_boundary = local.permissions_boundary
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
