@@ -10,6 +10,12 @@ variable "environment" {
     condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
     error_message = "environment must be lowercase, start with a letter, and contain only letters, digits, and hyphens."
   }
+
+  # The spoke role is <env>-portal-spoke, which IAM caps at 64.
+  validation {
+    condition     = length("${var.environment}-portal-spoke") <= 64
+    error_message = "environment is too long: the spoke role '<env>-portal-spoke' must fit IAM's 64-char role-name limit, so environment has at most 51 chars."
+  }
 }
 
 variable "portal_hub_role_arn" {

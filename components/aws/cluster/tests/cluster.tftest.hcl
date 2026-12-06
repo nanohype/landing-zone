@@ -15,8 +15,8 @@
 #      boundary), and a real ARN flows through unchanged, so IAM never gets a literal
 #      empty-string boundary.
 #   4. secure-by-default guards — public API endpoint requires a non-empty CIDR
-#      allow-list; the base-name length budget, cluster_version shape, and system
-#      node disk floor are all enforced at variable validation.
+#      allow-list; the cluster name's length bounds, cluster_version shape, and
+#      system node disk floor are all enforced at variable validation.
 #
 # PROVIDER STRATEGY: mock the aws/time/tls providers with valid computed defaults
 # (ARNs, AZ lists, the EKS cluster's OIDC issuer + CA) so the wrapped modules plan
@@ -178,13 +178,34 @@ run "public_endpoint_requires_allowlist" {
   ]
 }
 
-# ── Invariant 4: the base-name length budget is enforced ──
+# ── Invariant 4: the cluster IAM role prefix fits IAM's 38 ──
+#
+# <environment>-<cluster_name>-cluster- is a name_prefix, so a 15-character
+# environment leaves the base 13. For every real region the bucket bound refuses
+# a long name first, so these two runs set a one-character region, which no AWS
+# region is, to make the prefix's own rule the one that decides.
+run "cluster_name_at_the_role_prefix_budget_is_accepted" {
+  command = plan
+
+  variables {
+    region       = "x"
+    environment  = "aaaaaaaaaaaaaaa"
+    cluster_name = "toolongcluste" # 13 chars -> -cluster- prefix = 38
+  }
+
+  assert {
+    condition     = local.cluster_name == "aaaaaaaaaaaaaaa-toolongcluste"
+    error_message = "a 13-character base beside a 15-character environment fills the cluster role prefix's 38 exactly and must be accepted"
+  }
+}
+
 run "cluster_name_length_budget_enforced" {
   command = plan
 
   variables {
-    # 13 chars — over the 12-char budget the account+region-qualified bucket names need.
-    cluster_name = "toolongcluste"
+    region       = "x"
+    environment  = "aaaaaaaaaaaaaaa"
+    cluster_name = "toolongcluster" # 14 chars -> -cluster- prefix = 39 > 38
   }
 
   expect_failures = [
@@ -344,4 +365,52 @@ run "cloudwatch_addon_disables_automonitor" {
     condition     = local.cloudwatch_observability_config.agent.config.logs.metrics_collected.kubernetes.enhanced_container_insights == true
     error_message = "enhanced_container_insights is off. The observability component's alarms read ClusterName-only rollups that only the enhanced set publishes, so they would sit INSUFFICIENT_DATA with no producer."
   }
+}
+
+# The EKS module names the system node group's IAM role with the prefix
+# <env>-system-eks-node-group-, and IAM caps a name_prefix at 38, so an
+# environment of 16 characters is refused where it enters, rather than at apply.
+run "environment_too_long_for_the_node_group_role_prefix_is_refused" {
+  command = plan
+
+  variables {
+    environment = "aaaaaaaaaaaaaaaa" # 16 chars -> -system-eks-node-group- = 39 > 38
+    # One character, so the cluster name's own rules pass and only the
+    # environment's refuses this run.
+    cluster_name = "p"
+  }
+
+  expect_failures = [
+    var.environment,
+  ]
+}
+
+# The cluster's name is held to the tightest name built from it elsewhere,
+# agent-iam's <cluster>-<account:12>-<region>-model-artifacts bucket at S3's 63.
+# development plus a 12-character base in us-east-1 is exactly that budget, so
+# it passes; one more character refuses it at this root's plan, before the
+# cluster exists, rather than at agent-iam's plan after.
+run "cluster_name_at_its_consumers_budget_is_accepted" {
+  command = plan
+
+  variables {
+    cluster_name = "platformtwo1"
+  }
+
+  assert {
+    condition     = local.cluster_name == "development-platformtwo1"
+    error_message = "a 12-character base beside development in us-east-1 fits agent-iam's bucket exactly and must be accepted"
+  }
+}
+
+run "cluster_name_too_long_for_its_consumers_is_refused" {
+  command = plan
+
+  variables {
+    cluster_name = "platformtwo12"
+  }
+
+  expect_failures = [
+    var.cluster_name,
+  ]
 }

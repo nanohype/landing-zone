@@ -10,6 +10,12 @@ variable "environment" {
     condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
     error_message = "environment must be lowercase, start with a letter, and contain only letters, digits, and hyphens."
   }
+
+  # The flow-log delivery role is <env>-egress-flow-logs, which IAM caps at 64.
+  validation {
+    condition     = length("${var.environment}-egress-flow-logs") <= 64
+    error_message = "environment is too long: the flow-log role '<env>-egress-flow-logs' must fit IAM's 64-char role-name limit, so environment has at most 47 chars."
+  }
 }
 
 variable "region" {
@@ -25,7 +31,8 @@ variable "egress_vpc_cidr" {
     it never overlaps a spoke drawn from the org IPAM pools, which would break transit
     gateway routing. Carrier-grade NAT space (100.64.0.0/10, RFC 6598) is the recommended
     home; a /24 is plenty for an egress hub (a handful of NAT gateways and TGW-attachment
-    ENIs). Subnets are carved to /28 regardless of the base size.
+    ENIs). Its prefix length must be /16 to /24. Subnets are carved to /28 regardless of the
+    base size.
   EOT
   type        = string
   default     = "100.64.0.0/24"

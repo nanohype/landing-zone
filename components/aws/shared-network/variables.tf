@@ -11,6 +11,12 @@ variable "environment" {
     condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
     error_message = "environment must be lowercase, start with a letter, and contain only letters, digits, and hyphens."
   }
+
+  # The flow-log delivery role is <env>-shared-net-flow-logs, which IAM caps at 64.
+  validation {
+    condition     = length("${var.environment}-shared-net-flow-logs") <= 64
+    error_message = "environment is too long: the flow-log role '<env>-shared-net-flow-logs' must fit IAM's 64-char role-name limit, so environment has at most 43 chars."
+  }
 }
 
 variable "region" {
@@ -33,7 +39,7 @@ variable "ipam_pool_id" {
 }
 
 variable "ipam_netmask_length" {
-  description = "Netmask length of the VPC CIDR to allocate from the IPAM pool (e.g. 16 for a /16)."
+  description = "Netmask length of the VPC CIDR to allocate from the IPAM pool, from 16 to 20 (16 for a /16). Subnets are carved 8 bits smaller than the VPC block, so a /20 yields /28 subnets, the smallest AWS allows."
   type        = number
   default     = 16
 

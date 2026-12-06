@@ -20,8 +20,9 @@
 # Naming is account+region-qualified (<cluster>-<account>-<region>-*) because
 # S3's namespace is GLOBAL: two accounts — or one account in two regions —
 # standing up a cluster of the same name must not collide. model-artifacts is
-# the tightest cluster-scoped name in the org and sets the clusterName length
-# cap (12 chars of base in us-east-1, fewer in a longer region); the
+# the tightest cluster-scoped name in the org. variables.tf's cluster_name
+# validation holds this component to it, and the cluster component's own
+# validation holds the cluster's name to it before the cluster is built; the
 # preconditions below assert every derived name against S3's 63-char limit.
 #
 # Teardown posture: force_destroy unconditionally in development, and elsewhere only
