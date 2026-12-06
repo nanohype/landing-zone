@@ -49,6 +49,15 @@ value the caller composes. workload-identity can hold role_name to 64, but a
 component that passes it "${var.cluster_name}-..." still has cluster_name
 bounded where it enters, or this gate fails that component.
 
+It also holds every wired input. Where an envcommon file fills a root's input
+from another root's output (`cluster_name = dependency.cluster.outputs.cluster_name`),
+each length constraint the consumer states over that input must hold for every
+value the producer's own validations let the output take. Otherwise the producer
+applies, and its consumer refuses the name at its own plan, with the producer's
+resources already built. The output is resolved as a name site is. An input
+live/root.hcl passes every leaf keeps its term, since a producer and the consumer
+beside it receive the same value. Any other consumer input counts as empty.
+
 It fails a site that can exceed its limit, a term no constraint bounds, and an
 expression it cannot resolve.
 
@@ -63,10 +72,12 @@ WHAT IT DOES NOT READ
     not list.
   - A function call: apart from FIXED_LENGTH values, a site built through one is
     reported as unresolvable rather than passed.
+  - A dependency whose config_path does not end in the producing leaf's
+    directory, which is named for its component.
 
 Exit 0 = every name fits. Exit 1 = a name that can exceed its limit, an
-unbounded or unresolvable term, or a scan that found too few sites to report a
-pass. Exit 2 = usage.
+unbounded or unresolvable term, a wired input its producer does not hold, or a
+scan that found too few sites or wired inputs to report a pass. Exit 2 = usage.
 """
 
 from __future__ import annotations
@@ -127,6 +138,7 @@ FIXED_LENGTH = {
 # that recognises nothing passes vacuously. Both sit below what the tree holds.
 MIN_ROOTS = 30
 MIN_SITES = 60
+MIN_WIRES = 2
 
 
 class Unresolvable(Exception):
@@ -287,10 +299,11 @@ class Place:
 @dataclass
 class Module:
     path: str                                   # repository-relative directory
-    variables: dict[str, tuple[str, list[str]]] = field(default_factory=dict)  # name -> (file:line, conditions)
+    variables: dict[str, tuple[str, list[tuple[str, str]]]] = field(default_factory=dict)  # name -> (file:line, [(condition, file:line)])
     locals: dict[str, tuple[str, str]] = field(default_factory=dict)           # name -> (expression, file:line)
     resources: list[tuple[str, str, str, Place]] = field(default_factory=list)  # (type, name, body, place)
     calls: list[tuple[str, str, str, Place]] = field(default_factory=list)      # (name, source, body, place)
+    outputs: dict[str, tuple[str, str]] = field(default_factory=dict)            # name -> (value, file:line)
 
 
 def load(root: Path) -> dict[str, Module]:
@@ -309,9 +322,12 @@ def load(root: Path) -> dict[str, Module]:
                 continue
             where = f"{rel}:{text[:top.offset].count(chr(10)) + 1}"
             if top.name == "variable" and top.labels:
-                conditions = [attrs(v.value).get("condition", "") for v in items(top.value)
-                              if v.kind == "block" and v.name == "validation"]
+                conditions = [(c.value, f"{rel}:{text[:c.offset].count(chr(10)) + 1}")
+                              for v in items(top.value, top.inner) if v.kind == "block" and v.name == "validation"
+                              for c in items(v.value, v.inner) if c.kind == "attr" and c.name == "condition"]
                 mod.variables[top.labels[0]] = (where, conditions)
+            elif top.name == "output" and top.labels:
+                mod.outputs[top.labels[0]] = (attrs(top.value).get("value", ""), where)
             elif top.name == "locals":
                 for it in items(top.value, top.inner):
                     if it.kind == "attr":
@@ -640,8 +656,8 @@ def constraints(module: Module, modules: dict[str, Module],
     state, read in `ctx` (the module's own, for a root)."""
     out = []
     ctx = ctx or Context(modules, module)
-    for name, (where, conditions) in module.variables.items():
-        for condition in conditions:
+    for name, (_, conditions) in module.variables.items():
+        for condition, where in conditions:
             if "||" in condition:
                 continue
             loops = loop_bindings(condition, ctx)
@@ -815,7 +831,8 @@ def walk(ctx: Context, root: Module, bounds, findings, counted):
                            ctx.nested(each=each, loops={}), bounds, findings, counted)
 
 
-def check(root_dir: Path = ROOT, min_roots: int = MIN_ROOTS, min_sites: int = MIN_SITES) -> int:
+def check(root_dir: Path = ROOT, min_roots: int = MIN_ROOTS, min_sites: int = MIN_SITES,
+          min_wires: int = MIN_WIRES) -> int:
     modules = load(root_dir)
     found_roots = roots(modules)
     if len(found_roots) < min_roots:
@@ -827,6 +844,8 @@ def check(root_dir: Path = ROOT, min_roots: int = MIN_ROOTS, min_sites: int = MI
     for root in found_roots:
         bounds = constraints(root, modules)
         walk(Context(modules, root), root, bounds, findings, counted)
+    wired: list[str] = []
+    check_wires(wires(root_dir), modules, shared_inputs(root_dir), findings, wired)
     if findings:
         print("IAM and S3 names that can exceed AWS's limit, or that no validation bounds:\n",
               file=sys.stderr)
@@ -834,15 +853,121 @@ def check(root_dir: Path = ROOT, min_roots: int = MIN_ROOTS, min_sites: int = MI
             print(f"  {f.where}\n      {f.site}\n      {f.problem}", file=sys.stderr)
         print("\nBound every variable that builds the name with a length() validation where it "
               "enters the root, either alone (length(var.x) <= N) or as the composed name "
-              "(length(\"${var.x}-suffix\") <= 64), so the longest name fits.", file=sys.stderr)
+              "(length(\"${var.x}-suffix\") <= 64), so the longest name fits. Where another root "
+              "takes the output as an input, bound the producing root's variables within what the "
+              "consumer's validation accepts, so the producer refuses the name first.", file=sys.stderr)
         return 1
     if len(counted) < min_sites:
         print(f"::error::checked {len(counted)} name site(s), expected at least {min_sites}. The "
               f"scan stopped recognising them and refuses to report a pass.")
         return 1
+    if len(wired) < min_wires:
+        print(f"::error::checked {len(wired)} wired input(s), expected at least {min_wires}. The "
+              f"scan stopped reading {ENVCOMMON} and refuses to report a pass.")
+        return 1
     print(f"✓ every one of {len(counted)} IAM and S3 name site(s) in {len(found_roots)} root "
-          f"module(s) fits its limit for every input the validations accept")
+          f"module(s) fits its limit for every input the validations accept, and each of "
+          f"{len(wired)} wired input(s) holds every value its producing root accepts")
     return 0
+
+
+# ---------------------------------------------------------------- wired inputs
+
+ENVCOMMON = "live/_envcommon/aws"
+WIRE = re.compile(r"dependency\.(?P<dep>[A-Za-z_][\w-]*)\.outputs\.(?P<output>[A-Za-z_]\w*)")
+
+
+@dataclass(frozen=True)
+class Wire:
+    """An input an envcommon file fills from another root's output."""
+    consumer: str   # the consuming root, components/aws/<name>
+    variable: str
+    producer: str   # the producing root
+    output: str
+    where: str      # the envcommon line that wires it
+
+
+def git_files(root_dir: Path, pattern: str) -> list[str]:
+    return subprocess.run(["git", "-C", str(root_dir), "ls-files", pattern],
+                          capture_output=True, text=True, check=True, timeout=60).stdout.split()
+
+
+def shared_inputs(root_dir: Path) -> set[str]:
+    """The inputs live/root.hcl passes every leaf. A producer and the consumer
+    beside it in one environment directory receive each with the same value."""
+    rel = "live/root.hcl"
+    if rel not in git_files(root_dir, rel):
+        return set()
+    for top in items(blank_comments((root_dir / rel).read_text())):
+        if top.kind == "attr" and top.name == "inputs" and top.value.startswith("{"):
+            return {it.name for it in items(top.value[1:-1]) if it.kind == "attr"}
+    return set()
+
+
+def wires(root_dir: Path) -> list[Wire]:
+    """Every `<input> = dependency.<d>.outputs.<output>` in an envcommon file. A
+    dependency's config_path names a sibling leaf, and a leaf's directory is named
+    for its component, so the path's last segment names the producing root."""
+    out = []
+    for rel in sorted(git_files(root_dir, f"{ENVCOMMON}/*.hcl")):
+        text = blank_comments((root_dir / rel).read_text())
+        tops = items(text)
+        producers = {top.labels[0]: PurePosixPath(attrs(top.value).get("config_path", "").strip('"')).name
+                     for top in tops if top.kind == "block" and top.name == "dependency" and top.labels}
+        for top in tops:
+            if top.kind != "attr" or top.name != "inputs" or not top.value.startswith("{"):
+                continue
+            for it in items(top.value[1:-1], top.inner + 1):
+                m = WIRE.fullmatch(it.value) if it.kind == "attr" else None
+                if m and producers.get(m.group("dep")):
+                    out.append(Wire(f"components/aws/{PurePosixPath(rel).stem}", it.name,
+                                    f"components/aws/{producers[m.group('dep')]}", m.group("output"),
+                                    f"{rel}:{text[:it.offset].count(chr(10)) + 1}"))
+    return out
+
+
+def check_wires(wired: list[Wire], modules: dict[str, Module], shared: set[str],
+                findings: list[Finding], counted: list[str]) -> None:
+    """Each consumer constraint over a wired input must hold for every value the
+    producer's own validations let its output take. Where it does not, the
+    producer applies a name its consumer then refuses at its own plan, after the
+    producer's resources are built."""
+    for w in wired:
+        consumer, producer = modules.get(w.consumer), modules.get(w.producer)
+        if consumer is None or w.variable not in consumer.variables:
+            continue
+        term = f"var.{w.variable}"
+        reaching = [c for c in constraints(consumer, modules) if term in c[0]]
+        if not reaching:
+            continue
+        label = f"{w.where} {w.consumer} var.{w.variable} = {w.producer} output.{w.output}"
+        if producer is None or w.output not in producer.outputs:
+            findings.append(Finding(label, w.output, f"{w.producer} declares no output {w.output} this "
+                                                     f"gate can read"))
+            continue
+        value, _ = producer.outputs[w.output]
+        try:
+            shape = as_shape(resolve_any(value, Context(modules, producer)))
+        except Unresolvable as e:
+            findings.append(Finding(label, value, f"cannot be resolved: {e}"))
+            continue
+        bounds = constraints(producer, modules)
+        counted.append(label)
+        for terms, budget, where in reaching:
+            # The output takes the input's place, once per use. An input root.hcl
+            # also passes the producer keeps its term, since both receive the same
+            # value. Any other consumer input counts as empty: the producer can be
+            # held only to what the consumer refuses whatever else it is given.
+            uses = terms.count(term)
+            others = tuple(t for t in terms if t != term and t.startswith("var.") and t[4:] in shared)
+            total, missing = cheapest(shape.terms * uses + others, bounds)
+            if missing is not None:
+                findings.append(Finding(label, value, f"{missing} has no length() validation in "
+                                                      f"{w.producer} keeping {w.output} within {where}"))
+            elif shape.const * uses + total > budget:
+                findings.append(Finding(label, value, f"{w.producer}'s validations let it reach "
+                                                      f"{shape.const * uses + total} characters, and {where} "
+                                                      f"allows {budget}"))
 
 
 # ---------------------------------------------------------------- self-test
@@ -929,6 +1054,68 @@ resource "aws_iam_role" "this" {
   name = var.role_name
 }
 """
+
+PRODUCER = """\
+variable "environment" {
+  type = string
+  validation {
+    condition     = length(var.environment) <= 15
+    error_message = "x"
+  }
+}
+variable "region" {
+  type = string
+}
+variable "base" {
+  type = string
+  validation {
+    condition     = length(var.base) <= 12
+    error_message = "x"
+  }
+  validation {
+    condition     = length("${var.environment}-${var.base}-${var.region}-artifacts") <= 40
+    error_message = "x"
+  }
+}
+locals {
+  name = "${var.environment}-${var.base}"
+}
+output "cluster_name" {
+  value = local.name
+}
+"""
+PRODUCER_COMPOSED_BOUND = """\
+  validation {
+    condition     = length("${var.environment}-${var.base}-${var.region}-artifacts") <= 40
+    error_message = "x"
+  }
+"""
+CONSUMER = """\
+variable "region" {
+  type = string
+}
+variable "cluster_name" {
+  type = string
+  validation {
+    condition     = length("${var.cluster_name}-${var.region}-artifacts") <= 40
+    error_message = "x"
+  }
+}
+resource "aws_s3_bucket" "b" {
+  bucket = "${var.cluster_name}-${var.region}-artifacts"
+}
+"""
+WIRING = {
+    "live/root.hcl": 'locals {\n  region = "us-east-1"\n}\ninputs = {\n  region      = local.region\n'
+                     '  environment = "development"\n}\n',
+    "live/_envcommon/aws/app.hcl": 'dependency "cluster" {\n  config_path = "../cluster"\n}\n'
+                                   'inputs = {\n  cluster_name = dependency.cluster.outputs.cluster_name\n}\n',
+}
+
+
+def wired_files(producer: str = PRODUCER, consumer: str = CONSUMER) -> dict[str, str]:
+    return root_files(consumer, {"components/aws/cluster/main.tf": producer, **WIRING})
+
 
 # (name, files, status, text the output holds)
 CASES = [
@@ -1018,6 +1205,33 @@ CASES = [
      root_files('variable "env" {\n  type = string\n}\n'
                 'resource "aws_iam_role" "r" {\n  name = lower(var.env)\n}\n'), 1, "cannot be resolved"),
     ("too few root modules", {"components/aws/app/main.tf": ROLE_ROOT}, 1, "refuses to report a pass"),
+    ("a wired input its producer holds within the consumer's bound", wired_files(), 0,
+     "each of 1 wired input(s) holds"),
+    ("a producer whose bound is looser than its consumer's",
+     wired_files(PRODUCER.replace('-artifacts") <= 40', '-artifacts") <= 45')), 1,
+     "let it reach 34 characters, and components/aws/app/main.tf:7 (var.cluster_name) allows 29"),
+    ("a producer that leaves an input root.hcl shares unbounded",
+     wired_files(PRODUCER.replace(PRODUCER_COMPOSED_BOUND, "")), 1,
+     "var.region has no length() validation in components/aws/cluster keeping cluster_name"),
+    ("a wired output the gate cannot follow",
+     wired_files(PRODUCER.replace("value = local.name", "value = lower(local.name)")), 1,
+     "cannot be resolved"),
+    ("a wired output the producer does not declare",
+     wired_files(PRODUCER.replace('output "cluster_name"', 'output "other"')), 1,
+     "declares no output cluster_name"),
+    ("a consumer input of its own, counted as empty",
+     wired_files(consumer=CONSUMER.replace('${var.cluster_name}-${var.region}-artifacts") <= 40',
+                                           '${var.cluster_name}-${var.suffix}") <= 30')
+                                  .replace('bucket = "${var.cluster_name}-${var.region}-artifacts"',
+                                           'bucket = "${var.cluster_name}-${var.suffix}"')
+                 + 'variable "suffix" {\n  type = string\n}\n'), 0, "each of 1 wired input(s) holds"),
+    ("a wired input two consumer bounds reach, counted once",
+     wired_files(consumer=CONSUMER.replace(
+         '  validation {\n    condition     = length("${var.cluster_name}-${var.region}-artifacts")',
+         '  validation {\n    condition     = length(var.cluster_name) <= 30\n    error_message = "x"\n  }\n'
+         '  validation {\n    condition     = length("${var.cluster_name}-${var.region}-artifacts")')), 0,
+     "each of 1 wired input(s) holds"),
+    ("too few wired inputs", root_files(ROLE_ROOT), 1, "stopped reading live/_envcommon/aws"),
 ]
 
 
@@ -1044,7 +1258,8 @@ def self_test(cases=tuple(CASES), meta: bool = True) -> int:
     for name, files, want, says in cases:
         with fixture(files) as tmp:
             min_roots = 4 if name == "too few root modules" else 1
-            status, output = run(check, Path(tmp), min_roots, 1)
+            min_wires = 1 if name == "too few wired inputs" else 0
+            status, output = run(check, Path(tmp), min_roots, 1, min_wires)
         if status != want or says not in output:
             failures.append(f"{name}: exit {status}, wanted {want} with {says!r}\n"
                             + "".join(f"      {line}\n" for line in output.splitlines()[-6:]))

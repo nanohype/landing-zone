@@ -68,6 +68,10 @@ locals {
 
   ssm_prefix = "/eks-agent-platform/${var.environment}/model-import"
 
+  # The boundary the import role carries. Empty means none, which IAM must
+  # receive as null rather than as an empty string.
+  permissions_boundary = var.permissions_boundary_arn != "" ? var.permissions_boundary_arn : null
+
   tags = merge(var.tags, {
     Component = "model-import"
     Team      = var.team
@@ -182,9 +186,10 @@ resource "aws_s3_bucket_policy" "staging" {
 ################################################################################
 
 resource "aws_iam_role" "import" {
-  name        = local.import_role_name
-  description = "Bedrock Custom Model Import: assumed by Bedrock to read staged open-weight files during an import job"
-  tags        = local.tags
+  name                 = local.import_role_name
+  description          = "Bedrock Custom Model Import: assumed by Bedrock to read staged open-weight files during an import job"
+  permissions_boundary = local.permissions_boundary
+  tags                 = local.tags
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

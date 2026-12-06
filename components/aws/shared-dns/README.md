@@ -76,13 +76,10 @@ default tags already exceed that. The zones are therefore created through a prov
 default tags (`route53-tags.tf`), carrying an explicit set instead. A zone given one tag too
 many fails its precondition at plan.
 
-## Inputs (selected)
+## Inputs
 
-| Input | Default | Notes |
-|-------|---------|-------|
-| `seed_vpc_id` | — | an owner-account VPC; envcommon wires the sibling `shared-network` VPC |
-| `private_zones` | — | at least one zone name |
-| `consumer_account_ids` | `[]` | workload accounts to RAM-share the Profile to |
+Every input and output, with its type, default and description, is listed under
+[Inputs and outputs](#inputs-and-outputs), generated from `variables.tf` and `outputs.tf`.
 
 ## Testing
 
