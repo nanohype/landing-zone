@@ -35,7 +35,8 @@ module "audit_writer_irsa" {
     },
   ] : [])
 
-  tags = local.tenant_tags
+  permissions_boundary = var.permissions_boundary
+  tags                 = local.tenant_tags
 }
 
 module "governance_api_irsa" {
@@ -64,5 +65,6 @@ module "governance_api_irsa" {
     },
   ]
 
-  tags = local.tenant_tags
+  permissions_boundary = var.permissions_boundary
+  tags                 = local.tenant_tags
 }
