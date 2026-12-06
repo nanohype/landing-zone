@@ -139,7 +139,7 @@ tasks:
       - task: evaluate
 
   typecheck:
-    desc: Type-check the Python nanohype/eks-gitops vendors from scripts/, the files mypy.ini names (needs mypy, at the version ci.yml installs)
+    desc: Type-check the Python nanohype/eks-gitops vendors from scripts/, the files mypy.ini names (needs mypy and types-PyYAML, at the versions ci.yml installs)
     cmds:
       - mypy
 
