@@ -20,6 +20,14 @@ variable "region" {
 variable "cluster_name" {
   description = "EKS cluster name"
   type        = string
+
+  # The tightest name is the argo-workflows bucket,
+  # <cluster>-<account:12>-<region>-argo-workflows, which S3 caps at 63. Within
+  # it the longest role, <cluster>-aws-load-balancer-controller, fits IAM's 64.
+  validation {
+    condition     = length("${var.cluster_name}-000000000000-${var.region}-argo-workflows") <= 63
+    error_message = "cluster_name is too long: '<cluster>-<account:12>-<region>-argo-workflows' must fit S3's 63-char limit. With region='${var.region}', cluster_name has at most ${63 - length(var.region) - 29} chars."
+  }
 }
 
 variable "team" {
