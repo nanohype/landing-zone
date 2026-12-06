@@ -3,6 +3,10 @@ data "aws_caller_identity" "current" {}
 locals {
   account_id = data.aws_caller_identity.current.account_id
 
+  # The boundary every role here carries. Empty means none, which IAM must
+  # receive as null rather than as an empty string.
+  permissions_boundary = var.permissions_boundary_arn != "" ? var.permissions_boundary_arn : null
+
   tags = merge(var.tags, {
     Component = "backup"
     Team      = var.team
@@ -126,7 +130,8 @@ resource "aws_backup_selection" "this" {
 ################################################################################
 
 resource "aws_iam_role" "backup" {
-  name = "${var.environment}-aws-backup"
+  name                 = "${var.environment}-aws-backup"
+  permissions_boundary = local.permissions_boundary
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

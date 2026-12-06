@@ -74,7 +74,7 @@ module "relational" {
   # own declaration reach the snapshot rather than only the operator's lever.
   #
   # deletionPolicy lands on this axis, not on deletion_protection above. Joining
-  # it to protection would read `deletion_policy == "Retain" || deletion_protection`,
+  # it to protection would read `local.retain[each.key] || deletion_protection`,
   # and since Retain is the default that short-circuits true — a tenant setting
   # relational.deletionProtection = false would see it accepted and not in force.
   # On this axis the two are independent and both must open: `deletionPolicy: Delete`
@@ -87,8 +87,8 @@ module "relational" {
   # DeleteDBCluster with DBClusterSnapshotAlreadyExistsFault, wedging the destroy
   # above the cluster — and eks-fleet vends TTL'd spokes, so repeat cycles under
   # one name are the ordinary case rather than an edge.
-  skip_final_snapshot       = local.allow_teardown || each.value.deletion_policy == "Delete"
-  final_snapshot_identifier = local.allow_teardown || each.value.deletion_policy == "Delete" ? null : "${local.prefix}-${each.key}-final-${random_id.relational_final[each.key].hex}"
+  skip_final_snapshot       = local.allow_teardown || !local.retain[each.key]
+  final_snapshot_identifier = local.allow_teardown || !local.retain[each.key] ? null : "${local.prefix}-${each.key}-final-${random_id.relational_final[each.key].hex}"
 
   tags = local.datastore_tags["relational"]
 }
