@@ -14,7 +14,7 @@ variable "tenant_id" {
 }
 
 variable "cluster_name" {
-  description = "Full EKS cluster name (<environment>-<clusterBase>) whose operator owns these tenants. Qualifies the PlatformId cost-attribution tag so co-located sibling clusters hosting a Platform of the same name do not share one CUR attribution row. Must match the cluster_name the operator runs with."
+  description = "Full EKS cluster name (<environment>-<clusterBase>) whose operator owns these tenants. Qualifies the PlatformId cost-attribution tag so co-located sibling clusters hosting a Platform of the same name do not share one CUR attribution row, and names this Platform's operator identities (<cluster>-<platform>-tenant and <cluster>-<platform>-session) in the tenant key's policy. Must match the cluster_name the operator runs with."
   type        = string
 
   validation {
