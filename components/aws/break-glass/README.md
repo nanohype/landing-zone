@@ -21,9 +21,13 @@ procedure for using it.
   CloudTrail's `AssumeRole` record for the role. It publishes the record to the
   `<environment>-break-glass-alert` SNS topic, which is encrypted with its own CMK and emails
   each address in `notification_emails`.
+- **A record of each use.** The rule also writes the record to the `/<environment>/break-glass`
+  log group, which keeps it for 365 days. EventBridge writes there through the log resource
+  policy `<environment>-break-glass-events`, which lets `events.amazonaws.com` and
+  `delivery.logs.amazonaws.com` create streams and put events in that group alone.
 - **An alarm on delivery.** `<environment>-break-glass-delivery-failed` fires when the rule
-  fails to deliver to the topic (its `FailedInvocations`). It publishes through CloudWatch,
-  not the EventBridge path it watches.
+  fails to deliver to the topic or the log group (its `FailedInvocations`). It publishes
+  through CloudWatch, not the EventBridge path it watches.
 - **The role's ARN in SSM**, at `/<environment>/break-glass/role-arn`.
 
 ## Why another account
@@ -48,7 +52,7 @@ it only once that account exists. To stand the role up in an account:
 3. Apply the leaf. Each address then receives a subscription confirmation from SNS, and the
    alert reaches it only once confirmed.
 4. Follow RB-003 once from the management account, MFA included, and check that the alert
-   arrives.
+   arrives and that the assumption is in the `/<environment>/break-glass` log group.
 
 ## Testing
 
@@ -59,6 +63,7 @@ it only once that account exists. To stand the role up in an account:
   role, and the session is bounded;
 - the alert topic is encrypted and grants its publishers;
 - the rule's delivery failures are alarmed;
+- the rule writes each assumption to the log group, whose resource policy admits EventBridge;
 - an empty trust list and the management-account placeholder are both refused.
 
 ## Inputs and outputs
@@ -81,6 +86,7 @@ it only once that account exists. To stand the role up in an account:
 
 | Name | Description |
 | ---- | ----------- |
+| detection\_log\_group\_arn | ARN of the CloudWatch Logs group the detection rule writes each break-glass assumption to |
 | detection\_rule\_name | Name of the EventBridge rule that detects break-glass role assumption |
 | role\_arn | ARN of the break-glass IAM role |
 | role\_name | Name of the break-glass IAM role |
