@@ -250,3 +250,67 @@ run "org_managed_backup_rules_are_deployed" {
     error_message = "the frequency/retention rule must enforce the 35-day retention floor"
   }
 }
+
+# Every role this component creates carries the caller's permissions boundary,
+# and none by default. An unset input reaches IAM as no boundary, never as an
+# empty string; a value that is not a policy ARN is refused at plan. The
+# aggregator role needs its flag; the CloudTrail delivery role needs log
+# insights, whose log group and role ARNs are given real shapes here so the
+# trail's plan-time ARN validation accepts them.
+run "roles_carry_no_boundary_by_default" {
+  command = plan
+
+  variables {
+    enable_config_aggregator = true
+  }
+
+  assert {
+    condition     = aws_iam_role.config[0].permissions_boundary == null && aws_iam_role.config_aggregator[0].permissions_boundary == null
+    error_message = "with permissions_boundary_arn unset, the Config roles must carry no boundary"
+  }
+}
+
+run "roles_carry_the_boundary_they_are_given" {
+  command = plan
+
+  variables {
+    enable_config_aggregator = true
+    enable_log_insights      = true
+    permissions_boundary_arn = "arn:aws:iam::123456789012:policy/platform-boundary"
+  }
+
+  override_resource {
+    target = aws_cloudwatch_log_group.cloudtrail[0]
+    values = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:org-cloudtrail" }
+  }
+
+  override_resource {
+    target = aws_iam_role.cloudtrail_cloudwatch[0]
+    values = { arn = "arn:aws:iam::123456789012:role/org-cloudtrail-cloudwatch-delivery" }
+  }
+
+  assert {
+    condition     = aws_iam_role.config[0].permissions_boundary == "arn:aws:iam::123456789012:policy/platform-boundary"
+    error_message = "the Config recorder role must carry the permissions boundary it is given"
+  }
+
+  assert {
+    condition     = aws_iam_role.config_aggregator[0].permissions_boundary == "arn:aws:iam::123456789012:policy/platform-boundary"
+    error_message = "the Config aggregator role must carry the permissions boundary it is given"
+  }
+
+  assert {
+    condition     = aws_iam_role.cloudtrail_cloudwatch[0].permissions_boundary == "arn:aws:iam::123456789012:policy/platform-boundary"
+    error_message = "CloudTrail's CloudWatch Logs delivery role must carry the permissions boundary it is given"
+  }
+}
+
+run "a_boundary_that_is_not_a_policy_arn_is_refused" {
+  command = plan
+
+  variables {
+    permissions_boundary_arn = "platform-boundary"
+  }
+
+  expect_failures = [var.permissions_boundary_arn]
+}
