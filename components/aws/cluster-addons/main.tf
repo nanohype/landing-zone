@@ -2,6 +2,10 @@ data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
 
 locals {
+  # The boundary every addon's workload identity carries. Empty means none,
+  # which IAM must receive as null rather than as an empty string.
+  permissions_boundary = var.permissions_boundary_arn != "" ? var.permissions_boundary_arn : null
+
   account_id = data.aws_caller_identity.current.account_id
   partition  = data.aws_partition.current.partition
   # Key on the full cluster name (<environment>-<clusterName>), not the environment.

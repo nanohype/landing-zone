@@ -143,3 +143,64 @@ run "argo_events_sqs_sns_are_arn_scoped" {
     error_message = "argo-events SNS grant must be scoped to arn:aws:sns:<region>:<account>:*, never Resource=[\"*\"]"
   }
 }
+
+# Every role this component creates is an addon's workload identity, and each
+# carries the caller's permissions boundary, and none by default. The flags that
+# gate velero, opencost, keda and the two argo identities default on, so the
+# default plan holds all eleven. An unset input reaches IAM as no boundary, never
+# as an empty string; a value that is not a policy ARN is refused at plan.
+run "workload_identities_carry_no_boundary_by_default" {
+  command = plan
+
+  assert {
+    condition = alltrue([for b in [
+      module.cert_manager_irsa.permissions_boundary,
+      module.external_secrets_irsa.permissions_boundary,
+      module.alb_controller_irsa.permissions_boundary,
+      module.external_dns_irsa.permissions_boundary,
+      module.velero_irsa[0].permissions_boundary,
+      module.loki_irsa.permissions_boundary,
+      module.tempo_irsa.permissions_boundary,
+      module.opencost_irsa[0].permissions_boundary,
+      module.keda_irsa[0].permissions_boundary,
+      module.argo_events_irsa[0].permissions_boundary,
+      module.argo_workflows_irsa[0].permissions_boundary,
+    ] : b == null])
+    error_message = "with permissions_boundary_arn unset, no addon's workload identity may carry a boundary"
+  }
+}
+
+run "workload_identities_carry_the_boundary_they_are_given" {
+  command = plan
+
+  variables {
+    permissions_boundary_arn = "arn:aws:iam::123456789012:policy/platform-boundary"
+  }
+
+  assert {
+    condition = alltrue([for b in [
+      module.cert_manager_irsa.permissions_boundary,
+      module.external_secrets_irsa.permissions_boundary,
+      module.alb_controller_irsa.permissions_boundary,
+      module.external_dns_irsa.permissions_boundary,
+      module.velero_irsa[0].permissions_boundary,
+      module.loki_irsa.permissions_boundary,
+      module.tempo_irsa.permissions_boundary,
+      module.opencost_irsa[0].permissions_boundary,
+      module.keda_irsa[0].permissions_boundary,
+      module.argo_events_irsa[0].permissions_boundary,
+      module.argo_workflows_irsa[0].permissions_boundary,
+    ] : b == "arn:aws:iam::123456789012:policy/platform-boundary"])
+    error_message = "every addon's workload identity must carry the permissions boundary it is given"
+  }
+}
+
+run "a_boundary_that_is_not_a_policy_arn_is_refused" {
+  command = plan
+
+  variables {
+    permissions_boundary_arn = "platform-boundary"
+  }
+
+  expect_failures = [var.permissions_boundary_arn]
+}
