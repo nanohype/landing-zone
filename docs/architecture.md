@@ -109,7 +109,7 @@ Components deployed once in the management account to establish cross-account go
 | **org-compliance** | Shared KMS, organization CloudTrail, AWS Config rules + conformance packs |
 | **org-cost** | Organization budget, cost categories, anomaly detection, CUR 2.0 export |
 | **org-networking** | Transit Gateway + RAM sharing, IPAM, Route53 Resolver rules |
-| **org-scp** | Service Control Policies on OUs/accounts |
+| **org-scp** | The guardrail SCPs and the operator's own, each attached only to the OUs and accounts its targets name |
 | **org-backup** | Delegated backup administrator + an organization backup policy, so coverage is a property of the org rather than of each account remembering |
 
 ### Network Layer
@@ -359,7 +359,7 @@ The `modules/aws/workload-identity/` module creates IAM roles for service accoun
 
 ### Guardrails
 
-The `org-scp` component attaches Service Control Policies to OUs/accounts. Guardrails prevent actions like disabling audit logging, leaving the organization, or using unapproved regions.
+The `org-scp` component ships nine guardrail SCPs in `components/aws/org-scp/guardrails.tf`, among them the ones that prevent disabling audit logging, leaving the organization, or using unapproved regions. Each is created attached to nothing: `guardrail_targets` binds a guardrail to OU or account ids, and binding one is the operator's act. The operator's own SCPs go in `policies`, each with the ids it attaches to, and may not reuse a guardrail's name. `tofu test` holds each guardrail to its exact Deny statements.
 
 ### Emergency Access
 
