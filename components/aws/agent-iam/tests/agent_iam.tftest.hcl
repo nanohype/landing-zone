@@ -359,9 +359,6 @@ run "artifact_buckets_are_locked_down" {
   }
 }
 
-# The region-bearing bucket names are the org's tightest cluster-scoped names and
-# set the clusterName length cap, so the <=63 preconditions must actually fire. A
-# 25-char base overflows only the longest name (model-artifacts, +39 fixed chars).
 # ── artifact buckets are out of central backup unless asked in ──
 #
 # Both buckets are versioned, and versioning is the whole durability story by default:
