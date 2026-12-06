@@ -100,7 +100,8 @@ resource "aws_cloudwatch_log_group" "cloudtrail" {
 resource "aws_iam_role" "cloudtrail_cloudwatch" {
   count = var.enable_cloudtrail && var.enable_log_insights ? 1 : 0
 
-  name = "org-cloudtrail-cloudwatch-delivery"
+  name                 = "org-cloudtrail-cloudwatch-delivery"
+  permissions_boundary = local.permissions_boundary
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
