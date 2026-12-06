@@ -124,7 +124,7 @@ variable "cluster_name" {
 }
 
 variable "data_kms_key_arn" {
-  description = "KMS key ARN (the secrets component's data CMK) that encrypts the model-artifacts and eval-reports buckets at rest. Wired from dependency.secrets.outputs.kms_key_arn in the live layer; the tenant/session roles the operator mints already carry kms:Decrypt/GenerateDataKey (see the tenant ceiling grant in main.tf), and the key policy delegates to account IAM, so no key-policy edit is required for tenant access."
+  description = "KMS key ARN (the secrets component's data CMK) that encrypts the model-artifacts and eval-reports buckets at rest. Wired from dependency.secrets.outputs.kms_key_arn in the live layer; the tenant baseline policy in main.tf (Sid ModelArtifactsDataKMS) allows the tenant/session roles the operator mints kms:Decrypt/GenerateDataKey/DescribeKey on this key through S3 only (kms:ViaService), and the key policy delegates to account IAM, so no key-policy edit is required for tenant access."
   type        = string
 }
 

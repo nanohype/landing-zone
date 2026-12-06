@@ -261,10 +261,11 @@ resource "aws_iam_policy" "tenant_baseline" {
           # use the data CMK — but only through S3. The ViaService condition
           # confines this to S3 (the tenant cannot decrypt cmk-data content
           # directly), and the operator's per-prefix bucket policy is the actual
-          # tenant boundary. S3 SSE-KMS uses the aws:s3:arn encryption context,
-          # which the operator's per-tenant KMS grant (scoped to the PlatformId
-          # context, for a tenant's own direct KMS usage) deliberately does not
-          # cover — so this baseline grant is what authorizes the S3 path.
+          # tenant boundary. The operator's per-tenant KMS statement does not
+          # reach this key: tenant-key-access is an inline policy allowing
+          # GenerateDataKey/Decrypt/DescribeKey on exactly one ARN, the tenant's
+          # own tenant-substrate key. So this baseline statement is what
+          # authorizes the S3 path to the data CMK.
           Sid    = "ModelArtifactsDataKMS"
           Effect = "Allow"
           Action = [
@@ -400,16 +401,20 @@ resource "aws_iam_role_policy" "operator" {
           }
         }
       },
-      # There is deliberately no kms:CreateGrant here. The operator issues no KMS
-      # grants — a tenant's access to its own key is an IAM policy the operator
-      # writes (tenant-key-access, naming exactly one key ARN), not a grant it
-      # creates. A CreateGrant statement does not belong here:
-      # ListGrants, RevokeGrant and DescribeKey on `key/*`: every key in the
-      # region, with no condition narrowing which. Granting decrypt on the
-      # platform data key to an attacker-controlled role was the third entry in
-      # this platform's own threat model, and that permission was the only thing
-      # that made it reachable. Any CreateGrant by the operator role is now
-      # anomalous by construction rather than by convention.
+      # No KMS grant-management action (kms:CreateGrant, RevokeGrant, ListGrants)
+      # belongs on this role. The operator issues no KMS grants — a tenant's
+      # access to its own key is an IAM policy the operator writes
+      # (tenant-key-access, naming exactly one key ARN), not a grant it creates.
+      # CreateGrant would let the operator change who a key admits without
+      # editing the key policy, admitting even a principal in another account,
+      # which the data CMK's key policy otherwise refuses. The eks-agent-platform
+      # threat model (docs/adr/0003-threat-model.md) relies on that refusal: a
+      # bucket-policy grant to another account's principal reads no existing
+      # model artifact (attack 4) because the data CMK admits only this account
+      # and named services, and the operator holds no grant, key-policy or
+      # deletion action that could change who a key admits. Any CreateGrant call
+      # from the operator role is therefore anomalous by construction rather
+      # than by convention.
       {
         # Read + lifecycle the per-Platform session role. iam:UpdateRole is required
         # for MaxSessionDuration, which is what spec.attribution.sessionRoleMaxDurationSeconds
