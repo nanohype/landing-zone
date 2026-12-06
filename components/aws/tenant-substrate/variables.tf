@@ -36,7 +36,7 @@ variable "cluster_sg_id" {
 }
 
 variable "cluster_name" {
-  description = "Name of the EKS cluster. Keys the SSM subtree this component publishes each tenant's RDS-managed master-secret ARN into, matching the `/eks-agent-platform/<cluster>/` tree the operator sweeps — so co-located sibling clusters resolve isolated substrates."
+  description = "Name of the EKS cluster. Keys the SSM subtree this component publishes each tenant's RDS-managed master-secret ARN into, matching the `/eks-agent-platform/<cluster>/` tree the operator sweeps — so co-located sibling clusters resolve isolated substrates. Also names each Platform's operator identities, `<cluster>-<platform>-tenant` and `<cluster>-<platform>-session`, in its tenant key's policy, which refuses every other Platform's."
   type        = string
 }
 
@@ -63,7 +63,7 @@ variable "backup_policy" {
 }
 
 variable "tenants" {
-  description = "Per-tenant datastore declarations, keyed by tenant id and mirroring each Platform CR's spec.datastores. Rendered from the CRs by the factory, not hand-authored. Each tenant declares a list of datastores; each datastore names a kind and carries at most the one config block matching it."
+  description = "Per-tenant datastore declarations, keyed by tenant id and mirroring each Platform CR's spec.datastores. Rendered from the CRs by the factory, not hand-authored. Each tenant declares a list of datastores; each datastore names a kind and carries at most the one config block matching it. A datastore's deletion_policy is Retain, the default, or Delete."
   type = map(object({
     datastores = list(object({
       name            = string
@@ -129,6 +129,19 @@ variable "tenants" {
       ]
     ]))
     error_message = "each datastore kind must be one of: relational, keyValue, objectStore, queue, cache, stream."
+  }
+
+  # every datastore's deletion_policy is Retain or Delete. The tenant module reads
+  # it once, as local.retain, and every store's teardown gate follows that answer,
+  # so a value outside the two would read as Delete: a misspelt Retain would leave
+  # the datastore's data unprotected. It is refused where it enters.
+  validation {
+    condition = alltrue(flatten([
+      for tk, tv in var.tenants : [
+        for d in tv.datastores : contains(["Retain", "Delete"], d.deletion_policy)
+      ]
+    ]))
+    error_message = "each datastore's deletion_policy must be Retain or Delete."
   }
 
   # a keyValue datastore must carry its block — a DynamoDB table has no default

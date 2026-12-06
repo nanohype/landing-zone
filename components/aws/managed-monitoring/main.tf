@@ -7,6 +7,10 @@ locals {
   # collide with a co-located sibling cluster in the same account and environment.
   role_name_prefix = var.cluster_name
 
+  # The boundary every role here carries. Empty means none, which IAM must
+  # receive as null rather than as an empty string.
+  permissions_boundary = var.permissions_boundary_arn != "" ? var.permissions_boundary_arn : null
+
   tags = merge(var.tags, {
     Component = "managed-monitoring"
     Team      = var.team
@@ -37,7 +41,8 @@ resource "aws_prometheus_workspace" "this" {
 resource "aws_iam_role" "amp_alertmanager_sns" {
   count = var.amp_alert_rules_enabled ? 1 : 0
 
-  name = "${local.role_name_prefix}-amp-alertmanager-sns"
+  name                 = "${local.role_name_prefix}-amp-alertmanager-sns"
+  permissions_boundary = local.permissions_boundary
 
   # AMP publishes to SNS by assuming a role in this account rather than acting as a
   # service principal, so the topic's own policy cannot admit it the way it admits
@@ -130,10 +135,11 @@ resource "aws_prometheus_alert_manager_definition" "this" {
 module "otel_gateway_amp" {
   source = "../../../modules/aws/workload-identity"
 
-  role_name       = "${local.role_name_prefix}-otel-gateway-amp"
-  cluster_name    = var.cluster_name
-  namespace       = "monitoring"
-  service_account = "otel-gateway"
+  role_name            = "${local.role_name_prefix}-otel-gateway-amp"
+  cluster_name         = var.cluster_name
+  namespace            = "monitoring"
+  service_account      = "otel-gateway"
+  permissions_boundary = local.permissions_boundary
 
   policy_statements = [
     {
@@ -156,7 +162,8 @@ module "otel_gateway_amp" {
 ################################################################################
 
 resource "aws_iam_role" "grafana_workspace" {
-  name = "${var.cluster_name}-amg-service-role"
+  name                 = "${var.cluster_name}-amg-service-role"
+  permissions_boundary = local.permissions_boundary
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -565,10 +572,11 @@ resource "aws_secretsmanager_secret_version" "grafana_token" {
 module "grafana_token_rotator_irsa" {
   source = "../../../modules/aws/workload-identity"
 
-  role_name       = "${local.role_name_prefix}-grafana-token-rotator"
-  cluster_name    = var.cluster_name
-  namespace       = "grafana-operator"
-  service_account = "grafana-token-rotator"
+  role_name            = "${local.role_name_prefix}-grafana-token-rotator"
+  cluster_name         = var.cluster_name
+  namespace            = "grafana-operator"
+  service_account      = "grafana-token-rotator"
+  permissions_boundary = local.permissions_boundary
 
   policy_statements = [
     {

@@ -31,7 +31,8 @@ variable "egress_vpc_cidr" {
     it never overlaps a spoke drawn from the org IPAM pools, which would break transit
     gateway routing. Carrier-grade NAT space (100.64.0.0/10, RFC 6598) is the recommended
     home; a /24 is plenty for an egress hub (a handful of NAT gateways and TGW-attachment
-    ENIs). Subnets are carved to /28 regardless of the base size.
+    ENIs). Its prefix length must be /16 to /24. Subnets are carved to /28 regardless of the
+    base size.
   EOT
   type        = string
   default     = "100.64.0.0/24"
