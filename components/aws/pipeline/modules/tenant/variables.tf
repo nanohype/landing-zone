@@ -74,3 +74,9 @@ variable "backup_policy" {
   type        = string
   default     = ""
 }
+
+variable "permissions_boundary" {
+  description = "Permissions-boundary ARN each of this tenant's workload identities carries, or null for none. Passed through from the component root; see its permissions_boundary_arn."
+  type        = string
+  default     = null
+}
