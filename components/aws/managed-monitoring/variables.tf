@@ -130,3 +130,16 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "permissions_boundary_arn" {
+  description = "Permissions-boundary ARN attached to every IAM role this component creates: the Alertmanager SNS role, the Grafana workspace role, and the two workload identities. Empty (default) = no boundary."
+  type        = string
+  default     = ""
+
+  # IAM refuses a boundary that is not a policy ARN only when the role is
+  # created, after a plan that showed nothing wrong.
+  validation {
+    condition     = var.permissions_boundary_arn == "" || can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:policy/.+$", var.permissions_boundary_arn))
+    error_message = "permissions_boundary_arn must be empty or an IAM policy ARN: arn:<partition>:iam::<account-id>:policy/<path><name>."
+  }
+}

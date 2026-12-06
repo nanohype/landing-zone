@@ -186,3 +186,59 @@ run "cluster_name_too_long_for_the_longest_role_is_refused" {
     var.cluster_name,
   ]
 }
+
+# Every role this component creates carries the caller's permissions boundary,
+# and none by default: the two it declares itself, asserted here, and the two
+# workload identities, which receive the same local and whose module applies it
+# (modules/aws/workload-identity's own suite). An unset input reaches IAM as no
+# boundary, never as an empty string; a value that is not a policy ARN is
+# refused at plan. The Alertmanager role exists only with alert rules enabled,
+# which in turn needs a topic.
+run "roles_carry_no_boundary_by_default" {
+  command = plan
+
+  variables {
+    amp_alert_rules_enabled = true
+    amp_alert_sns_topic_arn = "arn:aws:sns:us-east-1:123456789012:alerts"
+  }
+
+  assert {
+    condition     = local.permissions_boundary == null
+    error_message = "with permissions_boundary_arn unset, no role may carry a boundary"
+  }
+
+  assert {
+    condition     = aws_iam_role.grafana_workspace.permissions_boundary == null && aws_iam_role.amp_alertmanager_sns[0].permissions_boundary == null
+    error_message = "with permissions_boundary_arn unset, the Grafana and Alertmanager roles must carry no boundary"
+  }
+}
+
+run "roles_carry_the_boundary_they_are_given" {
+  command = plan
+
+  variables {
+    amp_alert_rules_enabled  = true
+    amp_alert_sns_topic_arn  = "arn:aws:sns:us-east-1:123456789012:alerts"
+    permissions_boundary_arn = "arn:aws:iam::123456789012:policy/platform-boundary"
+  }
+
+  assert {
+    condition     = aws_iam_role.grafana_workspace.permissions_boundary == "arn:aws:iam::123456789012:policy/platform-boundary"
+    error_message = "the Grafana workspace role must carry the permissions boundary it is given"
+  }
+
+  assert {
+    condition     = aws_iam_role.amp_alertmanager_sns[0].permissions_boundary == "arn:aws:iam::123456789012:policy/platform-boundary"
+    error_message = "the Alertmanager SNS role must carry the permissions boundary it is given"
+  }
+}
+
+run "a_boundary_that_is_not_a_policy_arn_is_refused" {
+  command = plan
+
+  variables {
+    permissions_boundary_arn = "platform-boundary"
+  }
+
+  expect_failures = [var.permissions_boundary_arn]
+}
