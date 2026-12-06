@@ -113,6 +113,9 @@ resource "aws_iam_policy" "boundary" {
 # CloudWatch Alarm on Break-Glass Usage
 ################################################################################
 
+# The detection rule's second target, below: every assumption the rule matches
+# is written here as well as paged, so the account keeps a record of each use
+# for a year whether or not anyone read the email.
 resource "aws_cloudwatch_log_group" "break_glass" {
   name              = "/${var.environment}/break-glass"
   retention_in_days = 365
@@ -233,6 +236,36 @@ resource "aws_cloudwatch_event_target" "break_glass_sns" {
   arn  = aws_sns_topic.break_glass.arn
 }
 
+# A CloudWatch Logs target takes no role: EventBridge writes through the log
+# group's resource policy. AWS documents that policy as this grant to
+# events.amazonaws.com and delivery.logs.amazonaws.com, with no condition; its
+# example covers every group under /aws/events/, and this one covers only this
+# group's streams. The target waits for the policy, so a match that arrives
+# right after an apply finds the grant in place.
+resource "aws_cloudwatch_log_resource_policy" "break_glass_events" {
+  policy_name = "${var.environment}-break-glass-events"
+
+  policy_document = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid    = "AllowEventBridgeToRecordAssumptions"
+      Effect = "Allow"
+      Principal = {
+        Service = ["events.amazonaws.com", "delivery.logs.amazonaws.com"]
+      }
+      Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource = "${aws_cloudwatch_log_group.break_glass.arn}:*"
+    }]
+  })
+}
+
+resource "aws_cloudwatch_event_target" "break_glass_logs" {
+  rule = aws_cloudwatch_event_rule.break_glass.name
+  arn  = aws_cloudwatch_log_group.break_glass.arn
+
+  depends_on = [aws_cloudwatch_log_resource_policy.break_glass_events]
+}
+
 resource "aws_sns_topic_policy" "break_glass_eventbridge" {
   arn = aws_sns_topic.break_glass.arn
 
@@ -264,8 +297,9 @@ resource "aws_sns_topic_policy" "break_glass_eventbridge" {
 }
 
 # A break-glass assumption that EventBridge accepts and then fails to deliver is
-# the worst state this component has: the role was used and nobody was told.
-# FailedInvocations is emitted by EventBridge, not by the SNS path that failed,
+# the worst state this component has: the role was used and nobody was told, or
+# no record was kept. FailedInvocations counts the rule's permanent delivery
+# failures to either target. EventBridge emits it, not the target that failed,
 # and this alarm publishes through cloudwatch.amazonaws.com, whose grant on both
 # the topic and the CMK does evaluate its aws:SourceAccount guard — so the
 # watcher does not share the failure mode it watches.
@@ -278,7 +312,7 @@ resource "aws_cloudwatch_metric_alarm" "break_glass_delivery_failed" {
   period              = 300
   statistic           = "Sum"
   threshold           = 0
-  alarm_description   = "The break-glass detection rule failed to deliver to its alert topic — a role assumption may have gone unannounced."
+  alarm_description   = "The break-glass detection rule failed to deliver to its alert topic or its log group — a role assumption may have gone unannounced or unrecorded."
   alarm_actions       = [aws_sns_topic.break_glass.arn]
 
   # A rule that has never fired publishes no FailedInvocations datapoints at all,

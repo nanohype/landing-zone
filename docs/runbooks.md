@@ -114,7 +114,8 @@ The role is `<environment>-break-glass` in the workload account, for example
   action ([the list](../components/aws/break-glass/README.md#what-it-builds))
 - Assuming the role sends CloudTrail's `AssumeRole` record to the
   `<environment>-break-glass-alert` SNS topic, which emails the addresses in the leaf's
-  `notification_emails`. A leaf that sets none alerts nobody
+  `notification_emails`. A leaf that sets none alerts nobody. The record is also written to
+  the `/<environment>/break-glass` log group, kept for 365 days
 - Document every action you take
 
 ### Post-Incident

@@ -69,6 +69,19 @@ mock_provider "aws" {
       arn = "arn:aws:events:us-east-1:123456789012:rule/development-break-glass-detection"
     }
   }
+  # The detection rule's pattern names the role's ARN, and its second target and
+  # the log resource policy name the log group's, so pin both for the record
+  # assertions below.
+  mock_resource "aws_iam_role" {
+    defaults = {
+      arn = "arn:aws:iam::123456789012:role/development-break-glass"
+    }
+  }
+  mock_resource "aws_cloudwatch_log_group" {
+    defaults = {
+      arn = "arn:aws:logs:us-east-1:123456789012:log-group:/development/break-glass"
+    }
+  }
 }
 
 variables {
@@ -238,6 +251,47 @@ run "eventbridge_publish_unconditioned_and_failure_alarmed" {
       && contains(aws_cloudwatch_metric_alarm.break_glass_delivery_failed.alarm_actions, aws_sns_topic.break_glass.arn)
     )
     error_message = "a failed delivery from the break-glass detection rule must alarm on AWS/Events FailedInvocations for that rule and publish to the alert topic — otherwise the only trace of an unannounced assumption is an unwatched counter"
+  }
+}
+
+# INVARIANT 7 — each assumption is recorded, not only paged. The rule that matches
+# CloudTrail's AssumeRole record for this role also targets the
+# /<environment>/break-glass log group. The target carries no role, because
+# EventBridge writes to CloudWatch Logs only through the group's resource policy,
+# and that policy lets the two EventBridge principals create streams and put
+# events in this group's streams and nowhere else. Without the grant every write
+# is refused, and FailedInvocations is the only trace.
+run "each_assumption_lands_in_the_log_group" {
+  command = plan
+
+  assert {
+    condition = (
+      jsondecode(aws_cloudwatch_event_rule.break_glass.event_pattern).source == ["aws.sts"]
+      && jsondecode(aws_cloudwatch_event_rule.break_glass.event_pattern).detail.eventName == ["AssumeRole"]
+      && jsondecode(aws_cloudwatch_event_rule.break_glass.event_pattern).detail.requestParameters.roleArn == [aws_iam_role.break_glass.arn]
+    )
+    error_message = "the detection rule must match CloudTrail's AssumeRole record for the break-glass role"
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_target.break_glass_logs.rule == aws_cloudwatch_event_rule.break_glass.name
+      && aws_cloudwatch_event_target.break_glass_logs.arn == aws_cloudwatch_log_group.break_glass.arn
+      && aws_cloudwatch_event_target.break_glass_logs.role_arn == null
+      && aws_cloudwatch_log_group.break_glass.name == "/development/break-glass"
+    )
+    error_message = "the detection rule must target the /<environment>/break-glass log group with no role: EventBridge writes to CloudWatch Logs through the group's resource policy"
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(aws_cloudwatch_log_resource_policy.break_glass_events.policy_document).Statement :
+      s if try(s.Effect, "") == "Allow"
+      && toset(try(s.Principal.Service, [])) == toset(["events.amazonaws.com", "delivery.logs.amazonaws.com"])
+      && toset(try(s.Action, [])) == toset(["logs:CreateLogStream", "logs:PutLogEvents"])
+      && try(s.Resource, "") == "${aws_cloudwatch_log_group.break_glass.arn}:*"
+    ]) == 1
+    error_message = "the log group's resource policy must let events.amazonaws.com and delivery.logs.amazonaws.com create streams and put events in this group's streams and no others — without it every record is refused"
   }
 }
 
