@@ -8,6 +8,14 @@ locals {
   # S3 destroy. Both halves of the wedge land here.
   allow_teardown = var.environment == "development" || var.force_destroy_buckets
 
+  # Each datastore's own declaration about its data, read once and keyed by
+  # datastore name: Retain keeps it, with the AWS-level protection armed and a
+  # final snapshot taken, and Delete lets it go with the substrate. Every store's
+  # gate reads this map rather than the string, so no value can mean Retain to
+  # one store and Delete to another; the component's validation admits only the
+  # two.
+  retain = { for d in var.datastores : d.name => d.deletion_policy == "Retain" }
+
   # Group the flat datastore list into a per-kind map keyed by datastore name,
   # so each resource file's for_each is one kind's stores. Datastore names are
   # unique within a Platform (the CR keys them as a listType=map), so the map
