@@ -240,3 +240,91 @@ run "rejects_single_az_coverage" {
 
   expect_failures = [terraform_data.az_coverage]
 }
+
+# ── tenant roles: Batch and CloudWatch Logs held to the tenant ─────────────────
+#
+# These runs test the tenant module directly, where the roles live. Every role's
+# CloudWatch Logs grant names only the log groups under the tenant's own
+# /<prefix>/ path. The orchestrator submits jobs only to the tenant's queue and
+# its <prefix>-* job definitions, and holds no TerminateJob: a job's ARN, its only
+# resource, names no tenant. DescribeJobs and ListJobs support no resource-level
+# permissions, so they alone stay on "*".
+run "tenant_roles_hold_batch_and_logs_to_the_tenant" {
+  command = plan
+
+  module {
+    source = "./modules/tenant"
+  }
+
+  variables {
+    environment     = "development"
+    region          = "us-east-1"
+    account_id      = "123456789012"
+    tenant_id       = "t1"
+    vpc_id          = "vpc-0123456789abcdef0"
+    private_subnets = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    node_sg_id      = "sg-0fedcba987654321f"
+    cluster_name    = "development-platform"
+    tenant_config = {
+      msk_enabled                   = true
+      batch_enabled                 = true
+      schema_registry_enabled       = true
+      batch_max_vcpus               = 64
+      batch_type                    = "FARGATE"
+      raw_lifecycle_ia_days         = 90
+      raw_lifecycle_expiry_days     = 730
+      staging_lifecycle_expiry_days = 180
+      curated_version_expiry_days   = 730
+    }
+  }
+
+  assert {
+    condition = length(flatten([
+      for doc in [module.worker_irsa.role_policy_json, module.orchestrator_irsa.role_policy_json, module.connector_irsa.role_policy_json] : [
+        for s in jsondecode(doc).Statement : s if anytrue([for a in flatten([s.Action]) : startswith(a, "logs:")])
+      ]
+    ])) == 3
+    error_message = "the worker, the orchestrator and the connector must each hold one CloudWatch Logs statement"
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for doc in [module.worker_irsa.role_policy_json, module.orchestrator_irsa.role_policy_json, module.connector_irsa.role_policy_json] : [
+        for s in jsondecode(doc).Statement : toset(flatten([s.Resource])) == toset([
+          "arn:aws:logs:us-east-1:123456789012:log-group:/development-pipeline-t1/*",
+          "arn:aws:logs:us-east-1:123456789012:log-group:/development-pipeline-t1/*:log-stream:*",
+        ])
+        if anytrue([for a in flatten([s.Action]) : startswith(a, "logs:")])
+      ]
+    ]))
+    error_message = "a tenant role's CloudWatch Logs grant must name only the log groups under the tenant's own /<prefix>/ path, and their streams"
+  }
+
+  assert {
+    condition = [
+      for s in jsondecode(module.orchestrator_irsa.role_policy_json).Statement : toset(flatten([s.Resource]))
+      if contains(flatten([s.Action]), "batch:SubmitJob")
+      ] == [toset([
+        aws_batch_job_queue.this[0].arn,
+        "arn:aws:batch:us-east-1:123456789012:job-definition/development-pipeline-t1-*",
+        "arn:aws:batch:us-east-1:123456789012:job/*",
+    ])]
+    error_message = "the orchestrator may submit jobs only to the tenant's own queue, from its <prefix>-* job definitions"
+  }
+
+  assert {
+    condition = !anytrue([
+      for s in jsondecode(module.orchestrator_irsa.role_policy_json).Statement : contains(flatten([s.Action]), "batch:TerminateJob")
+    ])
+    error_message = "the orchestrator must hold no TerminateJob: a job's ARN names no tenant, so the grant would reach every tenant's jobs"
+  }
+
+  assert {
+    condition = alltrue([
+      for s in jsondecode(module.orchestrator_irsa.role_policy_json).Statement :
+      toset(flatten([s.Action])) == toset(["batch:DescribeJobs", "batch:ListJobs"])
+      if contains(flatten([s.Resource]), "*")
+    ])
+    error_message = "only DescribeJobs and ListJobs, which support no resource-level permissions, may stay on \"*\""
+  }
+}

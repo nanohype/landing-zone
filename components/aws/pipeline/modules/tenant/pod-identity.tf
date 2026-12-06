@@ -37,6 +37,15 @@ locals {
     "arn:aws:kafka:${var.region}:${var.account_id}:topic/${local.prefix}/*",
     "arn:aws:kafka:${var.region}:${var.account_id}:group/${local.prefix}/*",
   ]
+
+  # The CloudWatch Logs a tenant's roles may write: the log groups under the
+  # tenant's own /<prefix>/ path, and their streams. No workload writes to
+  # CloudWatch Logs directly today; one that does writes there, never into
+  # another tenant's groups.
+  log_group_arns = [
+    "arn:aws:logs:${var.region}:${var.account_id}:log-group:/${local.prefix}/*",
+    "arn:aws:logs:${var.region}:${var.account_id}:log-group:/${local.prefix}/*:log-stream:*",
+  ]
 }
 
 ################################################################################
@@ -99,7 +108,7 @@ module "worker_irsa" {
         "logs:CreateLogStream",
         "logs:PutLogEvents",
       ]
-      Resource = ["*"]
+      Resource = local.log_group_arns
     },
   ]
 
@@ -121,13 +130,24 @@ module "orchestrator_irsa" {
   policy_statements = concat(
     var.tenant_config.batch_enabled ? [
       {
+        # SubmitJob authorizes against the job queue, the job definition and the
+        # job it creates. The queue is the tenant's own, and its job definitions
+        # are named <prefix>-*. A job's ARN names no tenant, so job/* adds no
+        # reach the queue does not already bound. TerminateJob is not granted:
+        # its only resource is that same job ARN, so it could not be held to
+        # this tenant's jobs.
         Effect = "Allow"
-        Action = [
-          "batch:SubmitJob",
-          "batch:DescribeJobs",
-          "batch:ListJobs",
-          "batch:TerminateJob",
+        Action = ["batch:SubmitJob"]
+        Resource = [
+          aws_batch_job_queue.this[0].arn,
+          "arn:aws:batch:${var.region}:${var.account_id}:job-definition/${local.prefix}-*",
+          "arn:aws:batch:${var.region}:${var.account_id}:job/*",
         ]
+      },
+      {
+        # DescribeJobs and ListJobs support no resource-level permissions.
+        Effect   = "Allow"
+        Action   = ["batch:DescribeJobs", "batch:ListJobs"]
         Resource = ["*"]
       },
     ] : [],
@@ -139,7 +159,7 @@ module "orchestrator_irsa" {
           "logs:CreateLogStream",
           "logs:PutLogEvents",
         ]
-        Resource = ["*"]
+        Resource = local.log_group_arns
       },
     ],
   )
@@ -205,7 +225,7 @@ module "connector_irsa" {
           "logs:CreateLogStream",
           "logs:PutLogEvents",
         ]
-        Resource = ["*"]
+        Resource = local.log_group_arns
       },
     ],
   )
