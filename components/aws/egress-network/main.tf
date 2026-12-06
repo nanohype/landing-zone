@@ -65,6 +65,10 @@ locals {
   public_subnets  = [for i, az in local.azs : cidrsubnet(var.egress_vpc_cidr, local.subnet_newbits, i)]
   private_subnets = [for i, az in local.azs : cidrsubnet(var.egress_vpc_cidr, local.subnet_newbits, i + 8)]
 
+  # The boundary the flow-log delivery role carries. Empty means none, which IAM
+  # must receive as null rather than as an empty string.
+  permissions_boundary = var.permissions_boundary_arn != "" ? var.permissions_boundary_arn : null
+
   tags = merge(var.tags, {
     Component = "egress-network"
     Team      = var.team
@@ -108,8 +112,9 @@ module "vpc_flow_logs" {
 
   count = var.enable_flow_logs ? 1 : 0
 
-  vpc_id         = module.vpc.vpc_id
-  log_group_name = "/aws/vpc-flow-logs/${var.environment}-egress"
-  role_name      = "${var.environment}-egress-flow-logs"
-  tags           = local.tags
+  vpc_id               = module.vpc.vpc_id
+  log_group_name       = "/aws/vpc-flow-logs/${var.environment}-egress"
+  role_name            = "${var.environment}-egress-flow-logs"
+  permissions_boundary = local.permissions_boundary
+  tags                 = local.tags
 }
