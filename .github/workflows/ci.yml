@@ -1210,6 +1210,25 @@ jobs:
       - run: python3 scripts/check-teardown-gates.py
       - run: python3 scripts/check-teardown-gates.py --self-test
 
+  # AWS refuses an IAM role name over 64 characters and an S3 bucket name over 63 at
+  # apply, after a plan that showed nothing wrong, and with the resources ahead of it
+  # already created. Every variable that builds such a name carries a length()
+  # validation where it enters the root; this proves every composed name fits for
+  # every value those validations accept.
+  name-lengths:
+    name: IAM And S3 Names Fit Their Limits
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: python3 scripts/check-name-lengths.py
+      - run: python3 scripts/check-name-lengths.py --self-test
+
   # A field a tenant can declare that no resource reads is a control an operator can set,
   # sees accepted, and believes is in force — `object_lock_enabled = true` on a production
   # audit archive reads as WORM from the schema, the leaf and the docs, and delivers
@@ -1561,6 +1580,7 @@ jobs:
         datastore-ingress-source,
         engine-version-pins,
         teardown-gates,
+        name-lengths,
         tenant-schema-readers,
         e2e-covers-leaves,
         workflow-id-masking,

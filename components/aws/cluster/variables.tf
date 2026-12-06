@@ -10,6 +10,14 @@ variable "environment" {
     condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
     error_message = "environment must be lowercase, start with a letter, and contain only letters, digits, and hyphens."
   }
+
+  # The EKS module names the system node group's IAM role with the prefix
+  # <env>-system-eks-node-group-, which IAM caps at 38 characters, leaving 26
+  # for the suffix it appends within the role name's 64.
+  validation {
+    condition     = length("${var.environment}-system-eks-node-group-") <= 38
+    error_message = "environment is too long: the system node group's IAM role prefix '<env>-system-eks-node-group-' must fit IAM's 38-char name_prefix limit, so environment has at most 15 chars."
+  }
 }
 
 # Uniform envcommon interface variable — every component declares it for live/_envcommon wiring; not consumed here.
@@ -45,6 +53,7 @@ variable "cluster_name" {
     condition     = var.cluster_name != var.environment && !startswith(var.cluster_name, "${var.environment}-")
     error_message = "cluster_name must not equal or be prefixed with the environment token '${var.environment}-': it composes into a doubled '<env>-<env>-...' cluster name."
   }
+
 }
 
 variable "cluster_version" {

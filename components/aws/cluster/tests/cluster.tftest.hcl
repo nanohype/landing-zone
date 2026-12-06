@@ -345,3 +345,18 @@ run "cloudwatch_addon_disables_automonitor" {
     error_message = "enhanced_container_insights is off. The observability component's alarms read ClusterName-only rollups that only the enhanced set publishes, so they would sit INSUFFICIENT_DATA with no producer."
   }
 }
+
+# The EKS module names the system node group's IAM role with the prefix
+# <env>-system-eks-node-group-, and IAM caps a name_prefix at 38, so an
+# environment of 16 characters is refused where it enters, rather than at apply.
+run "environment_too_long_for_the_node_group_role_prefix_is_refused" {
+  command = plan
+
+  variables {
+    environment = "aaaaaaaaaaaaaaaa" # 16 chars -> -system-eks-node-group- = 39 > 38
+  }
+
+  expect_failures = [
+    var.environment,
+  ]
+}
