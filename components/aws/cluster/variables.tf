@@ -10,12 +10,18 @@ variable "environment" {
     condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
     error_message = "environment must be lowercase, start with a letter, and contain only letters, digits, and hyphens."
   }
+
+  # The EKS module names the system node group's IAM role with the prefix
+  # <env>-system-eks-node-group-, which IAM caps at 38 characters, leaving 26
+  # for the suffix it appends within the role name's 64.
+  validation {
+    condition     = length("${var.environment}-system-eks-node-group-") <= 38
+    error_message = "environment is too long: the system node group's IAM role prefix '<env>-system-eks-node-group-' must fit IAM's 38-char name_prefix limit, so environment has at most 15 chars."
+  }
 }
 
-# Uniform envcommon interface variable — every component declares it for live/_envcommon wiring; not consumed here.
-# tflint-ignore: terraform_unused_declarations
 variable "region" {
-  description = "AWS region"
+  description = "AWS region. Scopes the OTel collector's log-group grant, and counts in cluster_name's bound on the account- and region-qualified bucket names other components build from the cluster's name."
   type        = string
 }
 
@@ -24,9 +30,26 @@ variable "cluster_name" {
   type        = string
   default     = "platform"
 
+  # The EKS module names the cluster's IAM role with the prefix
+  # <environment>-<cluster_name>-cluster-, which IAM caps at 38 characters. For
+  # every real region the bucket bound below is the tighter of the two; this one
+  # holds the prefix by itself, because region carries no length bound.
   validation {
-    condition     = length(var.cluster_name) <= 12
-    error_message = "cluster_name (the base token) must be <= 12 chars. The derived <environment>-<cluster_name> feeds cluster-scoped S3/IAM names; the tightest budget is agent-iam's account+region-qualified model-artifacts bucket (<cluster>-<account>-<region>-model-artifacts), which leaves 12 chars for the base in us-east-1 (fewer in a longer region — caught by the bucket precondition)."
+    condition     = length("${var.environment}-${var.cluster_name}-cluster-") <= 38
+    error_message = "cluster_name is too long: the EKS cluster IAM role prefix '<environment>-<cluster_name>-cluster-' must fit IAM's 38-char name_prefix limit. With environment='${var.environment}', cluster_name has at most ${28 - length(var.environment)} chars."
+  }
+
+  # The cluster's name, <environment>-<cluster_name>, is an input to every
+  # component that builds a name from it: envcommon wires
+  # dependency.cluster.outputs.cluster_name into ten. The tightest is agent-iam's
+  # model-artifacts bucket, <cluster>-<account:12>-<region>-model-artifacts,
+  # held to S3's 63. agent-iam refuses a longer cluster name at its own plan,
+  # but by then this cluster exists, so the cluster refuses it first, here.
+  # scripts/check-name-lengths.py proves that each consumer's bound holds for
+  # every name these validations accept.
+  validation {
+    condition     = length("${var.environment}-${var.cluster_name}-000000000000-${var.region}-model-artifacts") <= 63
+    error_message = "cluster_name is too long for the names built from the cluster's: agent-iam's bucket '<environment>-<cluster_name>-<account:12>-<region>-model-artifacts' must fit S3's 63-char limit. With environment='${var.environment}' and region='${var.region}', cluster_name has at most ${32 - length(var.environment) - length(var.region)} chars."
   }
 
   # no-doubled-env: reject a base name that repeats the environment token. This
@@ -45,6 +68,7 @@ variable "cluster_name" {
     condition     = var.cluster_name != var.environment && !startswith(var.cluster_name, "${var.environment}-")
     error_message = "cluster_name must not equal or be prefixed with the environment token '${var.environment}-': it composes into a doubled '<env>-<env>-...' cluster name."
   }
+
 }
 
 variable "cluster_version" {

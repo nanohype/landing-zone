@@ -19,7 +19,7 @@ Complete the [Onboarding Guide](docs/onboarding.md) first -- tool installation, 
 
 1. Create `components/aws/{name}/` with these files:
    - `main.tf` -- primary resources
-   - `variables.tf` -- inputs (all must have `description`, enforced by tflint)
+   - `variables.tf` -- inputs (all must have `description`, enforced by tflint). A variable that builds an IAM or S3 name carries a `length()` validation, on itself or on the composed name, so the longest name fits AWS's limit (`scripts/check-name-lengths.py`)
    - `outputs.tf` -- outputs (all must have `description`, enforced by tflint)
    - `versions.tf` -- `required_version` and `required_providers`
    - `README.md` -- what the component is for, in prose. `task docs` adds its inputs and outputs, generated from `variables.tf` and `outputs.tf` (step 10)

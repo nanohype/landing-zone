@@ -10,6 +10,12 @@ variable "environment" {
     condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
     error_message = "environment must be lowercase, start with a letter, and contain only letters, digits, and hyphens."
   }
+
+  # The vend role is <env>-eks-fleet-vend, which IAM caps at 64.
+  validation {
+    condition     = length("${var.environment}-eks-fleet-vend") <= 64
+    error_message = "environment is too long: the vend role '<env>-eks-fleet-vend' must fit IAM's 64-char role-name limit, so environment has at most 49 chars."
+  }
 }
 
 variable "region" {

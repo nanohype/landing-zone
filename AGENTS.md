@@ -46,7 +46,7 @@ A tenant's stateful substrate is a declaration, not a per-app component. Each st
 
 ## Add a new component
 
-1. Create `components/aws/<name>/` with `versions.tf`, `variables.tf`, `main.tf`, `outputs.tf`, plus per-resource files (`rds.tf`, `s3.tf`, etc.).
+1. Create `components/aws/<name>/` with `versions.tf`, `variables.tf`, `main.tf`, `outputs.tf`, plus per-resource files (`rds.tf`, `s3.tf`, etc.). A variable that builds an IAM or S3 name carries a `length()` validation, on itself or on the composed name, so the longest name fits AWS's limit; `scripts/check-name-lengths.py` fails one that can exceed it.
 2. Add `live/_envcommon/aws/<name>.hcl` declaring dependencies on upstream components (typically `network`, `cluster`, `cluster-bootstrap`).
 3. Add `live/aws/<account>/<region>/<env>/<name>/terragrunt.hcl` per environment you want to provision (`workload-development`, `workload-staging`, `workload-production`).
 4. Add the component to the `## Layer Breakdown` table in [`docs/architecture.md`](docs/architecture.md) and to the layer list in [`CLAUDE.md`](CLAUDE.md). `scripts/check-architecture-components.sh` gates both: docs/architecture.md in both directions (a documented component that is gone, and a component no table names), and CLAUDE.md in the omission direction only — it is prose rather than a table, so demanding a parseable shape would fix its formatting in place.

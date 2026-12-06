@@ -22,6 +22,12 @@ variable "region" {
 variable "cluster_name" {
   description = "EKS cluster name (used for naming)"
   type        = string
+
+  # The longest role is <cluster>-grafana-token-rotator, which IAM caps at 64.
+  validation {
+    condition     = length("${var.cluster_name}-grafana-token-rotator") <= 64
+    error_message = "cluster_name is too long: the role '<cluster>-grafana-token-rotator' must fit IAM's 64-char role-name limit, so cluster_name has at most 42 chars."
+  }
 }
 
 variable "team" {
