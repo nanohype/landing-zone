@@ -180,6 +180,47 @@ run "create_flow_logs_enabled" {
   }
 }
 
+# ── flow logs + permissions boundary: the delivery role carries the caller's boundary ──
+#
+# None by default: an unset input reaches IAM as no boundary, never as an empty string.
+# A value that is not a policy ARN is refused at plan rather than by IAM at apply.
+run "flow_log_role_carries_no_boundary_by_default" {
+  command = plan
+
+  variables {
+    enable_flow_logs = true
+  }
+
+  assert {
+    condition     = module.vpc_flow_logs[0].permissions_boundary == null
+    error_message = "with permissions_boundary_arn unset, the flow-log delivery role must carry no boundary"
+  }
+}
+
+run "flow_log_role_carries_the_boundary_it_is_given" {
+  command = plan
+
+  variables {
+    enable_flow_logs         = true
+    permissions_boundary_arn = "arn:aws:iam::123456789012:policy/platform-boundary"
+  }
+
+  assert {
+    condition     = module.vpc_flow_logs[0].permissions_boundary == "arn:aws:iam::123456789012:policy/platform-boundary"
+    error_message = "the flow-log delivery role must carry the permissions boundary it is given"
+  }
+}
+
+run "a_boundary_that_is_not_a_policy_arn_is_refused" {
+  command = plan
+
+  variables {
+    permissions_boundary_arn = "platform-boundary"
+  }
+
+  expect_failures = [var.permissions_boundary_arn]
+}
+
 # ── adopt + flow logs: the combination is rejected, not silently ignored ──
 #
 # This asserted the opposite until the guard existed: that adopt mode with
@@ -200,6 +241,25 @@ run "adopt_rejects_flow_logs" {
   }
 
   expect_failures = [var.enable_flow_logs]
+}
+
+# ── adopt + permissions boundary: same contract, same rejection ──
+#
+# Adopt mode creates no role, so a boundary set there would attach to nothing. The value is
+# a well-formed policy ARN, so only the adopt guard can be what refuses it.
+run "adopt_rejects_permissions_boundary" {
+  command = plan
+
+  variables {
+    network_mode             = "adopt"
+    adopt_vpc_id             = "vpc-adopt"
+    adopt_private_subnet_ids = ["subnet-a"]
+    adopt_public_subnet_ids  = []
+    max_azs                  = 1
+    permissions_boundary_arn = "arn:aws:iam::123456789012:policy/platform-boundary"
+  }
+
+  expect_failures = [var.permissions_boundary_arn]
 }
 
 # ── adopt, levers left alone: the resources are still gated on create mode ──
