@@ -1,5 +1,20 @@
 # org-cost
 
+## Cost allocation tags
+
+A user-defined tag reaches Cost Explorer and the Cost and Usage Report only once it is activated as a cost allocation tag in the management account. `cost_allocation_tag_keys` activates each key it names, and removing a key deactivates it. It defaults to an empty list, so the first apply activates nothing.
+
+AWS lists a key only after a resource carrying it has billed, up to 24 hours later, and an apply naming a key it does not list yet fails. So a key goes into the management leaf only once AWS lists it. For `karpenter.sh/nodepool`, a day or more after Karpenter's first nodes have run in any account:
+
+```bash
+aws ce list-cost-allocation-tags --tag-keys karpenter.sh/nodepool --region us-east-1 \
+  --query 'CostAllocationTags[].[TagKey,Status]' --output text
+# karpenter.sh/nodepool  Inactive   <- listed: add it to the leaf
+#                                   <- nothing: it has not billed yet; check again the next day
+```
+
+Then add `cost_allocation_tag_keys = ["karpenter.sh/nodepool"]` to `live/aws/management/us-east-1/org/org-cost/terragrunt.hcl`, and apply that leaf from the management account. The plan shows one `aws_ce_cost_allocation_tag` to create.
+
 ## Inputs and outputs
 
 <!-- BEGIN_TF_DOCS -->

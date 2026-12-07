@@ -17,6 +17,12 @@ inputs = {
 
   enable_compute_optimizer = true
 
+  # Cost allocation tags to activate. Empty until a key has billed: AWS lists a key
+  # only after a resource carrying it has run, and an apply naming one it does not
+  # list fails. karpenter.sh/nodepool goes here once `aws ce list-cost-allocation-tags`
+  # shows it (components/aws/org-cost/README.md, Cost allocation tags).
+  cost_allocation_tag_keys = []
+
   # The account's one Cost and Usage Report. A CUR has no filter — it always covers the
   # whole account — so this belongs to the single org-scoped root rather than to any
   # per-environment one, and there is exactly one of it.
