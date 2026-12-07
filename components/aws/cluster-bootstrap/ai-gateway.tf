@@ -18,6 +18,10 @@
 #
 # Made in the same apply that stamps eks-agent-platform/enabled onto the cluster
 # Secret (bootstrap.tf), under the same switch.
+#
+# With no recovery window, an apply that turns that switch off, or renames the
+# cluster, deletes both seeds at once and for good, and every id they encrypted
+# with them (README.md, Envoy AI Gateway seeds).
 
 locals {
   ai_gateway_seeds = var.enable_agent_platform ? toset(["mcp-session", "file-id"]) : toset([])

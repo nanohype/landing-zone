@@ -229,3 +229,40 @@ run "hub_ceiling_admits_the_operators_amp_reads" {
     error_message = "the ceiling must admit no aps action beyond the read-only set (no RemoteWrite, no Create/Update/Delete)"
   }
 }
+
+# ── the AI gateway seeds: their lifecycle, and no other secret ──
+#
+# A bootstrap Workspace creates cluster-bootstrap's two Envoy AI Gateway seeds as
+# the eks-fleet-crossplane role, under its boundary. Both must admit exactly the calls the provider makes
+# over a seed's life, on those secrets alone: never GetSecretValue, because each
+# seed is written through secret_string_wo and never read back, and never any
+# other secret.
+run "the_ai_gateway_seeds_are_granted_alone" {
+  command = plan
+
+  assert {
+    condition     = [for s in jsondecode(aws_iam_role_policy.hub.policy).Statement : s.Sid if try(s.Effect, "") == "Allow" && anytrue([for a in flatten([s.Action]) : startswith(a, "secretsmanager:")])] == ["AIGatewaySeeds"]
+    error_message = "exactly one identity statement may grant Secrets Manager actions: AIGatewaySeeds"
+  }
+
+  assert {
+    condition     = [for s in jsondecode(aws_iam_policy.hub_boundary.policy).Statement : s.Sid if try(s.Effect, "") == "Allow" && anytrue([for a in flatten([s.Action]) : startswith(a, "secretsmanager:")])] == ["AIGatewaySeedsCeiling"]
+    error_message = "exactly one ceiling statement may admit Secrets Manager actions: AIGatewaySeedsCeiling, not the ceiling over *"
+  }
+
+  assert {
+    condition = (
+      toset(flatten([one([for s in jsondecode(aws_iam_role_policy.hub.policy).Statement : s if try(s.Sid, "") == "AIGatewaySeeds"]).Action])) == toset(["secretsmanager:CreateSecret", "secretsmanager:DescribeSecret", "secretsmanager:GetResourcePolicy", "secretsmanager:UpdateSecret", "secretsmanager:DeleteSecret", "secretsmanager:PutSecretValue", "secretsmanager:ListSecretVersionIds", "secretsmanager:TagResource", "secretsmanager:UntagResource"]) &&
+      toset(flatten([one([for s in jsondecode(aws_iam_policy.hub_boundary.policy).Statement : s if try(s.Sid, "") == "AIGatewaySeedsCeiling"]).Action])) == toset(["secretsmanager:CreateSecret", "secretsmanager:DescribeSecret", "secretsmanager:GetResourcePolicy", "secretsmanager:UpdateSecret", "secretsmanager:DeleteSecret", "secretsmanager:PutSecretValue", "secretsmanager:ListSecretVersionIds", "secretsmanager:TagResource", "secretsmanager:UntagResource"])
+    )
+    error_message = "the identity grant and the ceiling must each hold exactly the nine calls the provider makes over a seed's life, and no GetSecretValue"
+  }
+
+  assert {
+    condition = (
+      endswith(one([for s in jsondecode(aws_iam_role_policy.hub.policy).Statement : s if try(s.Sid, "") == "AIGatewaySeeds"]).Resource, ":secret:*-ai-gateway-*-seed-*") &&
+      one([for s in jsondecode(aws_iam_role_policy.hub.policy).Statement : s if try(s.Sid, "") == "AIGatewaySeeds"]).Resource == one([for s in jsondecode(aws_iam_policy.hub_boundary.policy).Statement : s if try(s.Sid, "") == "AIGatewaySeedsCeiling"]).Resource
+    )
+    error_message = "the grant and its ceiling must name only the AI gateway seed secrets, and the same ones"
+  }
+}

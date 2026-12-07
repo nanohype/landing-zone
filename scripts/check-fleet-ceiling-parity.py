@@ -22,8 +22,10 @@ one file only. This gate is that sentence made enforceable.
 
 WHAT IT CHECKS
 
-The action sets of the two top-level ceiling statements are equal, except where
-a divergence is waived on the granting line with
+The action sets of the two top-level ceiling statements are equal, and so are
+the two statements each boundary scopes to cluster-bootstrap's AI gateway
+seeds, which must also name the same resource, except where a divergence in
+actions is waived on the granting line with
 
     "s3:*",  # ceiling-divergence-ok: <reason>
 
@@ -52,49 +54,55 @@ from _hcl import blank_comments
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# (file, Sid) of each ceiling. Named rather than discovered: there are exactly
-# two, and a discovery rule broad enough to find them would also find the deny
-# statements and the bucket policies that legitimately differ.
-CEILINGS = [
-    ("components/aws/fleet-hub/main.tf", "HubCeiling"),
-    ("components/aws/fleet-vend/main.tf", "InfraProvisioningCeiling"),
+# Each pair of statements the two boundaries must agree on: (file, Sid) of each,
+# and the floor under which an extraction failure is likelier than a real
+# statement. Named rather than discovered: a discovery rule broad enough to find
+# them would also find the deny statements and the bucket policies that
+# legitimately differ. The first pair is each boundary's ceiling over "*", about
+# 30 actions each. The second is the statement each scopes to cluster-bootstrap's
+# AI gateway seeds, nine actions on one resource.
+PAIRS: list[tuple[tuple[str, str], tuple[str, str], int]] = [
+    (("components/aws/fleet-hub/main.tf", "HubCeiling"),
+     ("components/aws/fleet-vend/main.tf", "InfraProvisioningCeiling"), 20),
+    (("components/aws/fleet-hub/main.tf", "AIGatewaySeedsCeiling"),
+     ("components/aws/fleet-vend/main.tf", "AIGatewaySeedsCeiling"), 5),
 ]
-
-# Below this an extraction failure is more likely than a real ceiling. Both
-# ceilings grant ~30 actions; a handful means the block boundaries moved.
-MIN_ACTIONS = 20
 
 WAIVER = re.compile(r"#[ \t]*ceiling-divergence-ok:[ \t]*\S")
 ACTION = re.compile(r'"([a-z0-9-]+:[A-Za-z0-9*]+)"')
+RESOURCE = re.compile(r"Resource\s*=\s*(.+?)\s*$", re.M)
 
 
+def ceiling_statement(rel: str, sid: str) -> tuple[dict[str, int], tuple[str, int] | None, str | None]:
+    """One statement's actions -> {action: line number}, and its Resource as
+    (text, line number).
 
-def ceiling_actions(rel: str, sid: str) -> tuple[dict[str, int], str | None]:
-    """Actions granted by one ceiling statement -> {action: line number}.
-
-    Returns ({}, reason) when the statement could not be read, so an extraction
-    failure is never indistinguishable from a ceiling that grants nothing.
+    Returns ({}, None, reason) when the statement could not be read, so an
+    extraction failure is never indistinguishable from a ceiling that grants
+    nothing.
     """
     path = ROOT / rel
     if not path.exists():
-        return {}, f"{rel} does not exist"
-    raw = path.read_text()
-    code = blank_comments(raw)
+        return {}, None, f"{rel} does not exist"
+    code = blank_comments(path.read_text())
 
     m = re.search(rf'Sid\s*=\s*"{re.escape(sid)}"', code)
     if not m:
-        return {}, f"{rel}: no statement with Sid {sid}"
+        return {}, None, f"{rel}: no statement with Sid {sid}"
     start = code.find("Action", m.end())
     open_bracket = code.find("[", start)
     close = code.find("]", open_bracket)
     if start < 0 or open_bracket < 0 or close < 0:
-        return {}, f"{rel}: Sid {sid} has no bracketed Action list"
+        return {}, None, f"{rel}: Sid {sid} has no bracketed Action list"
 
     found: dict[str, int] = {}
     for a in ACTION.finditer(code[open_bracket:close]):
         line = code.count("\n", 0, open_bracket + a.start()) + 1
         found.setdefault(a.group(1), line)
-    return found, None
+    r = RESOURCE.search(code, close)
+    if not r:
+        return {}, None, f"{rel}: Sid {sid} has no Resource after its Action list"
+    return found, (r.group(1), code.count("\n", 0, r.start()) + 1), None
 
 
 def waived(rel: str, line: int) -> bool:
@@ -104,59 +112,62 @@ def waived(rel: str, line: int) -> bool:
 
 
 def main() -> int:
-    sets: dict[str, dict[str, int]] = {}
-    for rel, sid in CEILINGS:
-        acts, why = ceiling_actions(rel, sid)
-        if why:
-            print(f"FAIL: {why}. Refusing to report a pass over a ceiling it could not read.", file=sys.stderr)
-            return 1
-        if len(acts) < MIN_ACTIONS:
-            print(
-                f"FAIL: {rel} Sid {sid} yielded only {len(acts)} action(s), "
-                f"below the {MIN_ACTIONS} floor — the extraction, not the ceiling, "
-                f"is what changed. Refusing to report a pass.",
-                file=sys.stderr,
-            )
-            return 1
-        sets[rel] = acts
-
-    (a_rel, _), (b_rel, _) = CEILINGS
-    a, b = sets[a_rel], sets[b_rel]
-
     problems: list[str] = []
-    for owner, other, other_rel in ((a, b, b_rel), (b, a, a_rel)):
-        owner_rel = a_rel if owner is a else b_rel
-        for action, line in sorted(owner.items()):
-            if action in other or waived(owner_rel, line):
-                continue
+    shared = waivers = 0
+    for (a_rel, a_sid), (b_rel, b_sid), floor in PAIRS:
+        read: dict[str, tuple[dict[str, int], tuple[str, int] | None]] = {}
+        for rel, sid in ((a_rel, a_sid), (b_rel, b_sid)):
+            acts, resource, why = ceiling_statement(rel, sid)
+            if why:
+                print(f"FAIL: {why}. Refusing to report a pass over a ceiling it could not read.", file=sys.stderr)
+                return 1
+            if len(acts) < floor:
+                print(
+                    f"FAIL: {rel} Sid {sid} yielded only {len(acts)} action(s), "
+                    f"below the {floor} floor — the extraction, not the ceiling, "
+                    f"is what changed. Refusing to report a pass.",
+                    file=sys.stderr,
+                )
+                return 1
+            read[rel] = (acts, resource)
+
+        (a, a_res), (b, b_res) = read[a_rel], read[b_rel]
+        for owner, owner_rel, other, other_rel, other_sid in (
+                (a, a_rel, b, b_rel, b_sid), (b, b_rel, a, a_rel, a_sid)):
+            for action, line in sorted(owner.items()):
+                if action in other:
+                    continue
+                if waived(owner_rel, line):
+                    waivers += 1
+                    continue
+                problems.append(
+                    f"  {owner_rel}:{line}: {action} — granted here, absent from {other_rel} Sid {other_sid}"
+                )
+        if a_res and b_res and a_res[0] != b_res[0]:
             problems.append(
-                f"  {owner_rel}:{line}: {action} — granted here, absent from {other_rel}"
+                f"  {b_rel}:{b_res[1]}: Sid {b_sid} names {b_res[0]}, and {a_rel}:{a_res[1]} "
+                f"Sid {a_sid} names {a_res[0]}"
             )
+        shared += len(set(a) & set(b))
 
     if problems:
         print("Fleet ceiling divergence:\n", file=sys.stderr)
         print("\n".join(problems), file=sys.stderr)
         print(
             "\nBoth boundaries cap the same cluster and agent-platform operator "
-            "roles. An action in one ceiling and not the other is granted on a "
-            "directly-applied cluster and clipped on every vended one — an "
-            "access denial at call time with nothing wrong at the point of the "
-            "grant. Add it to both, or waive it on the granting line with "
+            "roles. An action in one ceiling and not the other, or a resource one "
+            "names and the other does not, is granted on a directly-applied "
+            "cluster and clipped on every vended one — an access denial at call "
+            "time with nothing wrong at the point of the grant. Add it to both, or "
+            "waive an action on the granting line with "
             "`# ceiling-divergence-ok: <reason>`.",
             file=sys.stderr,
         )
         return 1
 
-    shared = len(set(a) & set(b))
-    waivers = sum(
-        1
-        for owner, other in ((a, b), (b, a))
-        for action in owner
-        if action not in other
-    )
     print(
-        f"✓ the two fleet ceilings grant the same actions "
-        f"({shared} shared across 2 ceiling(s); {waivers} waived divergence(s))"
+        f"✓ the two fleet ceilings agree on {len(PAIRS)} statement pair(s) "
+        f"({shared} shared action(s); {waivers} waived divergence(s))"
     )
     return 0
 

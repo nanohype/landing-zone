@@ -11,6 +11,10 @@ On a cluster that `enable_agent_platform` labels `eks-agent-platform/enabled`, t
 
 Each holds `{"seed": "<value>"}`, where the value is 64 random letters and digits, made once and never rotated in place: a new seed voids every id the old one encrypted. The value is an ephemeral `random_password` written through `secret_string_wo` at a fixed `secret_string_wo_version`, so it reaches neither a plan file nor state, and no later apply rewrites it. As the catalog's other cluster-scoped secrets do, both use the account's default Secrets Manager key and no recovery window, so a cluster rebuilt under the same name can recreate them.
 
+Because the seeds share the agent-platform switch and have no recovery window, an apply that turns `enable_agent_platform` off, or that renames the cluster, deletes both at once and for good, and with them every MCP session and every Files and Batch id they encrypted. Nothing recovers those ids: a new seed cannot read them. Keep the switch on for the life of a cluster whose gateway has issued ids.
+
+On a vended cluster the bootstrap Workspace runs as the fleet-vend or eks-fleet-crossplane role, so `fleet-vend` and `fleet-hub` grant each role, and admit in each boundary, exactly the calls the provider makes over a seed's life, on these secrets alone.
+
 ## Inputs and outputs
 
 <!-- BEGIN_TF_DOCS -->
