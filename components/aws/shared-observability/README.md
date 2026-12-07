@@ -69,6 +69,7 @@ local topics, the shape before central alarm delivery is stood up.
 | team | Owning team for this component | `string` | n/a | yes |
 | alert\_email\_endpoints | Fleet on-call email addresses subscribed to the critical and warning topics. Empty leaves the topics unsubscribed (wire a pager/ChatOps integration out of band). | `list(string)` | `[]` | no |
 | name\_prefix | Prefix for the fleet-wide resource names (topics, key alias). Fleet-wide, not per-environment — one topic set serves the whole fleet. | `string` | `"platform"` | no |
+| paging\_endpoint\_parameter | Name of an SSM String parameter in this account holding the paging service's HTTPS integration URL. Set, the critical and warning topics subscribe it over HTTPS, so their alerts reach the on-call; info reaches no one. The URL stays out of this public repository: the owner writes it once per account (docs/operations.md, Alert recipients), and a plan fails while it is missing. A String rather than a SecureString, so the read-only plan and drift roles can read it without kms:Decrypt; the subscription holds the URL in state and in SNS either way. Empty subscribes nothing. Every cluster that adopts these topics pages through it. | `string` | `""` | no |
 | tags | Additional tags | `map(string)` | `{}` | no |
 
 ### Outputs

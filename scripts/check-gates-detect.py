@@ -523,6 +523,20 @@ def mutations() -> list[Mutation]:
             marker=token("check-backup-coverage.py"),
         ),
         Mutation(
+            "check-production-alert-recipients.py",
+            "a production observability leaf empties its paging parameter",
+            # The real shape: the parameter name cleared, so the critical and
+            # warning topics subscribe nothing and the plan still succeeds.
+            lambda t: _edit(
+                t,
+                "live/aws/workload-production/us-east-1/production/observability/terragrunt.hcl",
+                '  paging_endpoint_parameter = "/eks-agent-platform/production/alerts/pager_url"\n',
+                '  paging_endpoint_parameter = "" # '
+                + token("check-production-alert-recipients.py") + "\n",
+            ),
+            marker=token("check-production-alert-recipients.py"),
+        ),
+        Mutation(
             "check-workflow-budgets.py",
             "a workflow job has no timeout-minutes and inherits the 360-minute default",
             lambda t: _edit(

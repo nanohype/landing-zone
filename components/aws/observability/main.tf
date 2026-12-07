@@ -303,6 +303,43 @@ resource "aws_sns_topic_subscription" "warning_email" {
   endpoint  = each.value
 }
 
+# The on-call's paging service, from the SSM parameter the owner writes once in
+# this account (docs/operations.md, Alert recipients), so the integration URL
+# stays out of this public repository. The data source marks the value
+# sensitive, so no plan shows it. critical and warning reach it, each message
+# naming the topic it came from, so the service can page on one and open a
+# ticket on the other; info reaches no one. create mode only, as above.
+data "aws_ssm_parameter" "paging_endpoint" {
+  count = local.create_mode && var.paging_endpoint_parameter != "" ? 1 : 0
+  name  = var.paging_endpoint_parameter
+
+  lifecycle {
+    # A SecureString needs kms:Decrypt, which the read-only plan and drift roles
+    # do not hold: the deploy role's plan would read it and drift's would not.
+    postcondition {
+      condition     = self.type == "String"
+      error_message = "${var.paging_endpoint_parameter} must be a String parameter: the read-only plan and drift roles cannot decrypt a SecureString."
+    }
+    postcondition {
+      condition     = startswith(self.value, "https://")
+      error_message = "${var.paging_endpoint_parameter} must hold an https:// URL: SNS reaches a paging service over HTTPS."
+    }
+  }
+}
+
+resource "aws_sns_topic_subscription" "paging" {
+  for_each = local.create_mode && var.paging_endpoint_parameter != "" ? toset(["critical", "warning"]) : toset([])
+
+  topic_arn = local.topic_arns[each.key]
+  protocol  = "https"
+  endpoint  = data.aws_ssm_parameter.paging_endpoint[0].value
+
+  # A paging service confirms its own subscription. The apply waits for that,
+  # so an endpoint that never confirms fails the apply rather than leaving a
+  # pending subscription that delivers nothing.
+  endpoint_auto_confirms = true
+}
+
 ################################################################################
 # CloudWatch Alarms — child state-computers
 #

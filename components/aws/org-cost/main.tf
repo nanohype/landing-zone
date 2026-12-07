@@ -87,6 +87,33 @@ resource "aws_ce_cost_category" "this" {
   tags = local.tags
 }
 
+# The account's alert email, from the SSM parameter the owner writes once
+# (docs/operations.md, Alert recipients), so the address stays out of this public
+# repository. The data source marks the value sensitive, so no plan shows it.
+data "aws_ssm_parameter" "alert_email" {
+  count = var.alert_email_parameter != "" ? 1 : 0
+  name  = var.alert_email_parameter
+
+  lifecycle {
+    # A SecureString needs kms:Decrypt, which the read-only plan and drift roles
+    # do not hold: the deploy role's plan would read it and drift's would not.
+    postcondition {
+      condition     = self.type == "String"
+      error_message = "${var.alert_email_parameter} must be a String parameter: the read-only plan and drift roles cannot decrypt a SecureString."
+    }
+    postcondition {
+      condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", self.value))
+      error_message = "${var.alert_email_parameter} must hold one email address."
+    }
+  }
+}
+
+locals {
+  # Every budget recipient: the leaf's literal addresses, then the account's
+  # parameter.
+  alert_emails = concat(var.budget_alert_emails, data.aws_ssm_parameter.alert_email[*].value)
+}
+
 ################################################################################
 # Org-Wide Monthly Budget
 ################################################################################
@@ -105,7 +132,7 @@ resource "aws_budgets_budget" "org_monthly" {
       threshold                  = notification.value
       threshold_type             = "PERCENTAGE"
       notification_type          = notification.value >= 100 ? "ACTUAL" : "FORECASTED"
-      subscriber_email_addresses = var.budget_alert_emails
+      subscriber_email_addresses = local.alert_emails
     }
   }
 }
@@ -171,6 +198,16 @@ resource "aws_ce_anomaly_subscription" "this" {
     content {
       type    = "EMAIL"
       address = subscriber.value
+    }
+  }
+
+  # The account's parameter, keyed by the input rather than by the address, which
+  # is sensitive.
+  dynamic "subscriber" {
+    for_each = var.alert_email_parameter != "" ? ["alert_email_parameter"] : []
+    content {
+      type    = "EMAIL"
+      address = data.aws_ssm_parameter.alert_email[0].value
     }
   }
 }

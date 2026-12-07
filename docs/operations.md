@@ -445,11 +445,43 @@ component for the full schema:
 
 ### Cluster and Infrastructure Monitoring
 
-The `observability` component creates each cluster's CloudWatch alarms (API server 5xx, failed nodes, node CPU and memory, and API server SLO burn rates) with configurable thresholds, two composite alarms that carry every notification, and the `<cluster>-overview` dashboard. In `create` mode it also builds the critical, warning and info SNS topics they publish to, and the critical and warning topics email the addresses in `alert_email_endpoints`, the only subscription it makes. [RB-009](runbooks.md#rb-009-cluster-alarms) covers each alarm, where it routes and what to check first.
+The `observability` component creates each cluster's CloudWatch alarms (API server 5xx, failed nodes, node CPU and memory, and API server SLO burn rates) with configurable thresholds, two composite alarms that carry every notification, and the `<cluster>-overview` dashboard. In `create` mode it also builds the critical, warning and info SNS topics they publish to. The critical and warning topics page the integration URL the account's paging parameter holds, where the leaf names it in `paging_endpoint_parameter` (see [Alert recipients](#alert-recipients)), and email any addresses in `alert_email_endpoints`. [RB-009](runbooks.md#rb-009-cluster-alarms) covers each alarm, where it routes and what to check first.
 
 ### Budget Alerts
 
-The `cost` component creates AWS Budgets alerts at configurable thresholds (e.g., 50%, 80%, 100% of `monthly_budget_limit`) plus Cost Anomaly Detection. Notifications go to `budget_alert_emails`.
+The `cost` component creates AWS Budgets alerts at configurable thresholds (e.g., 50%, 80%, 100% of `monthly_budget_limit`) plus Cost Anomaly Detection. Every threshold and the anomaly subscription email the address in the account's alert email parameter, named in `alert_email_parameter` (see [Alert recipients](#alert-recipients)), and any addresses in `budget_alert_emails`. `org-cost` does the same for the organization's budget, from the management account's parameter.
+
+### Alert recipients
+
+Who an alert reaches is an estate value, and this repository is public, so no recipient is written in it. Each account holds its recipients as SSM `String` parameters the owner writes once, and the leaves name them:
+
+| Parameter | Holds | Named by | Accounts that name it |
+|---|---|---|---|
+| `/eks-agent-platform/<env>/alerts/pager_url` | The paging service's HTTPS integration URL | `observability`'s `paging_endpoint_parameter`, whose critical and warning topics subscribe it; `shared-observability`'s, for the central topics an adopt-mode cluster publishes to | `workload-production`, `workload-staging`, `shared-services` |
+| `/eks-agent-platform/<env>/alerts/email` | One email address | `cost`'s and `org-cost`'s `alert_email_parameter`, which every budget threshold and the anomaly subscription email | `workload-production`, `workload-staging`, `workload-development`, `management` |
+
+`<env>` is the leaf's environment: `production`, `staging`, `development`, `shared` or `org`. Development names no pager: its cluster alarms are off, and managed-monitoring routes Alertmanager to the topics only in staging and production, so nothing would page.
+
+Write an account's parameters before the first plan of a leaf that names them, because the plan reads them and fails while one is missing. Under that account's credentials:
+
+```bash
+aws ssm put-parameter --cli-input-json \
+  '{"Type": "String", "Name": "/eks-agent-platform/<env>/alerts/email", "Value": "<address>"}'
+aws ssm put-parameter --cli-input-json \
+  '{"Type": "String", "Name": "/eks-agent-platform/<env>/alerts/pager_url", "Value": "https://<integration URL>"}'
+```
+
+The value goes in `--cli-input-json` rather than `--value`, because AWS CLI v1 fetches a `--value` that starts with `https://` and stores the page it returns. To change a recipient, add `"Overwrite": true` to the JSON and apply the leaves that name the parameter.
+
+What refuses a wrong recipient:
+
+- **The plan**, when a named parameter is missing, is a `SecureString`, holds a pager URL that is not `https://`, or holds anything but one email address. A `SecureString` is refused because the read-only plan and drift roles hold no `kms:Decrypt`: the deploy role would plan it and drift would not.
+- **`cost` and `org-cost`**, when a budget threshold or anomaly detection has no recipient at all. AWS Budgets refuses such a notification only at apply.
+- **`scripts/check-production-alert-recipients.py`**, in CI, when a production `observability` or `cost` leaf names no recipient. In adopt mode it requires the paging parameter on every `shared-observability` leaf instead.
+
+The paging subscription waits for the service to confirm it, so an apply against an endpoint that never confirms fails rather than leaving a subscription that delivers nothing. Each message names the topic it came from, so the paging service can page on critical and open a ticket on warning. AWS Budgets and Cost Anomaly Detection email the address directly.
+
+No plan shows the values: the data sources mark them sensitive. Any principal in the account allowed `ssm:GetParameter` can read them, the read-only plan role included. The URL is also in the subscription, which SNS returns to anyone allowed to list the topic's subscriptions, and in the leaf's state, so a `SecureString` would hide it from no one who cannot already read those.
 
 ### Quota Alerts (service-quotas)
 

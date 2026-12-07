@@ -11,6 +11,7 @@
 | monthly\_budget\_limit | Monthly budget limit in USD | `number` | n/a | yes |
 | region | AWS region | `string` | n/a | yes |
 | team | Owning team for this component | `string` | n/a | yes |
+| alert\_email\_parameter | Name of an SSM String parameter in this account holding the email address budget and cost-anomaly alerts reach, beside any budget\_alert\_emails. The address stays out of this public repository: the owner writes it once per account (docs/operations.md, Alert recipients), and a plan fails while it is missing. A String rather than a SecureString, so the read-only plan and drift roles can read it without kms:Decrypt. AWS Budgets and Cost Anomaly Detection email it directly. Empty adds no recipient. | `string` | `""` | no |
 | anomaly\_threshold | Dollar threshold for anomaly alerts | `number` | `100` | no |
 | budget\_alert\_emails | Email addresses for budget notifications | `list(string)` | `[]` | no |
 | budget\_alert\_thresholds | Percentage thresholds for budget alerts | `list(number)` | <pre>[<br/>  50,<br/>  80,<br/>  100,<br/>  120<br/>]</pre> | no |

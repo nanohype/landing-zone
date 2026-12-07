@@ -28,6 +28,11 @@ variable "budget_alert_thresholds" {
   description = "Percentage thresholds for budget alerts"
   type        = list(number)
   default     = [50, 80, 100, 120]
+
+  validation {
+    condition     = length(var.budget_alert_thresholds) == 0 || length(var.budget_alert_emails) > 0 || var.alert_email_parameter != ""
+    error_message = "A budget alert threshold needs a recipient: name the account's alert email parameter in alert_email_parameter (docs/operations.md, Alert recipients), or list budget_alert_emails. AWS Budgets refuses a notification without a subscriber, and only at apply."
+  }
 }
 
 variable "budget_alert_emails" {
@@ -36,10 +41,26 @@ variable "budget_alert_emails" {
   default     = []
 }
 
+variable "alert_email_parameter" {
+  description = "Name of an SSM String parameter in this account holding the email address budget and cost-anomaly alerts reach, beside any budget_alert_emails. The address stays out of this public repository: the owner writes it once per account (docs/operations.md, Alert recipients), and a plan fails while it is missing. A String rather than a SecureString, so the read-only plan and drift roles can read it without kms:Decrypt. AWS Budgets and Cost Anomaly Detection email it directly. Empty adds no recipient."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.alert_email_parameter == "" || can(regex("^(/[A-Za-z0-9_.-]+)+$", var.alert_email_parameter))
+    error_message = "alert_email_parameter must be an SSM parameter name: a path starting with /."
+  }
+}
+
 variable "enable_anomaly_detection" {
   description = "Enable AWS Cost Anomaly Detection monitors"
   type        = bool
   default     = true
+
+  validation {
+    condition     = !var.enable_anomaly_detection || length(var.budget_alert_emails) > 0 || var.alert_email_parameter != ""
+    error_message = "Anomaly detection needs a recipient: name the account's alert email parameter in alert_email_parameter (docs/operations.md, Alert recipients), or list budget_alert_emails. An anomaly subscription without a subscriber does not plan."
+  }
 }
 
 variable "anomaly_threshold" {

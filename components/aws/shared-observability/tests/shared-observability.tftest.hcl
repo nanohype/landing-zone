@@ -106,3 +106,52 @@ run "rejects_malformed_organization_id" {
 
   expect_failures = [var.organization_id]
 }
+
+# The fleet paging parameter: the central critical and warning topics subscribe the
+# URL it holds over HTTPS, and info subscribes nothing.
+run "paging_parameter_subscribes_the_central_critical_and_warning_topics" {
+  command = plan
+
+  variables {
+    paging_endpoint_parameter = "/eks-agent-platform/shared/alerts/pager_url"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.paging_endpoint[0]
+    values = {
+      type  = "String"
+      value = "https://events.example.com/integration/fleet/enqueue"
+    }
+  }
+
+  assert {
+    condition     = toset(keys(aws_sns_topic_subscription.paging)) == toset(["critical", "warning"])
+    error_message = "the fleet paging endpoint must subscribe exactly the critical and warning topics"
+  }
+
+  assert {
+    condition = alltrue([
+      for s in aws_sns_topic_subscription.paging :
+      s.protocol == "https" && s.endpoint_auto_confirms && s.endpoint == "https://events.example.com/integration/fleet/enqueue"
+    ])
+    error_message = "the fleet paging subscriptions must deliver over HTTPS to the parameter's URL and wait for the endpoint to confirm"
+  }
+}
+
+run "paging_parameter_refuses_a_url_that_is_not_https" {
+  command = plan
+
+  variables {
+    paging_endpoint_parameter = "/eks-agent-platform/shared/alerts/pager_url"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.paging_endpoint[0]
+    values = {
+      type  = "String"
+      value = "mailto:on-call@example.com"
+    }
+  }
+
+  expect_failures = [data.aws_ssm_parameter.paging_endpoint]
+}
