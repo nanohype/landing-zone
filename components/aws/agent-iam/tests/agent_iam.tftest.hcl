@@ -197,6 +197,26 @@ run "boundary_denies_escalation" {
 # The operator role itself lives under the platform path (its own writes are
 # boundary-gated by whatever mints it), and the read grant is scoped to tenant
 # role ARNs, never "*".
+# The boundary caps every tenant role, whatever is attached to it, so a grant
+# through extraPolicyArns cannot reach a model directly either: Bedrock leaves
+# bedrock:InferenceProfileArn absent on the foundation-model check of a direct
+# call, and the boundary denies that call.
+run "boundary_refuses_a_model_outside_an_inference_profile" {
+  command = plan
+
+  assert {
+    condition = length([
+      for s in jsondecode(aws_iam_policy.tenant_boundary.policy).Statement :
+      s if try(s.Sid, "") == "DenyFoundationModelsOutsideInferenceProfiles"
+      && s.Effect == "Deny"
+      && s.Resource == "arn:aws:bedrock:*::foundation-model/*"
+      && toset(s.Action) == toset(["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream", "bedrock:Converse", "bedrock:ConverseStream"])
+      && s.Condition == { Null = { "bedrock:InferenceProfileArn" = "true" } }
+    ]) == 1
+    error_message = "the tenant boundary must deny every invoke action on any foundation model when the call names no inference profile (Null bedrock:InferenceProfileArn), and condition the deny on nothing else"
+  }
+}
+
 run "operator_role_shape" {
   command = plan
 
@@ -431,50 +451,68 @@ run "longest_cluster_name_the_region_leaves_passes" {
 
 # The tenant baseline is the real Bedrock GRANT attached to every tenant role (the
 # permissions boundary above is only the ceiling). It must scope model invocation
-# to the allowlisted foundation-model ARNs + their inference profiles — never
-# Resource="*" — and it must NOT smuggle the guardrail action onto that
-# model-scoped resource (guardrails are a different resource type).
+# to the allowlisted inference profiles and the models behind them — never
+# Resource="*" — reach a model only through one of those profiles, and NOT
+# smuggle the guardrail action onto the model-scoped statements (guardrails are a
+# different resource type).
 run "tenant_baseline_bedrock_is_model_scoped" {
   command = plan
 
-  # BedrockInvoke: Resource is the expanded allowlist (a list carrying the
-  # anthropic.* foundation-model ARN), and the "*" wildcard is absent. can(tolist)
-  # also fails the assertion if Resource regresses to the bare "*" string.
+  # BedrockInvoke: Resource is the allowlist's geo-prefixed inference profiles,
+  # and nothing else: no foundation-model ARN, which a call made directly would
+  # match, and no "*". can(tolist) also fails the assertion if Resource regresses
+  # to the bare "*" string.
   assert {
     condition = length([
       for s in jsondecode(aws_iam_policy.tenant_baseline.policy).Statement :
       s if try(s.Sid, "") == "BedrockInvoke"
       && can(tolist(s.Resource))
-      && contains(tolist(s.Resource), "arn:aws:bedrock:*::foundation-model/anthropic.*")
       # The profile ARN carries an explicit geo prefix, not a bare wildcard:
       # `inference-profile/*anthropic.*` matches any profile whose NAME contains
       # the family, which IAM treats as a match and a reader treats as "the geo
       # prefix, whatever it is".
       && !anytrue([for r in tolist(s.Resource) : strcontains(r, "inference-profile/*")])
       && contains(tolist(s.Resource), "arn:aws:bedrock:*:123456789012:inference-profile/us.anthropic.*")
+      && !anytrue([for r in tolist(s.Resource) : strcontains(r, ":foundation-model/")])
       && !contains(tolist(s.Resource), "*")
     ]) == 1
-    error_message = "BedrockInvoke must scope Resource to the allowlisted foundation-model ARN plus a GEO-PREFIXED inference-profile ARN, never \"*\" and never a bare inference-profile/* wildcard — the latter matches any profile whose name contains the family, which IAM treats as a match and a reader treats as the geo prefix"
+    error_message = "BedrockInvoke must scope Resource to the allowlist's GEO-PREFIXED inference-profile ARNs alone: never \"*\", never a foundation-model ARN a direct call would match, and never a bare inference-profile/* wildcard, which matches any profile whose name contains the family"
   }
 
-  # The invoke/converse actions stay on the scoped statement...
+  # BedrockInvokeModelsThroughProfiles: the allowlisted models, reached only
+  # through exactly the profiles BedrockInvoke grants.
   assert {
-    condition = alltrue([
+    condition = length([
       for s in jsondecode(aws_iam_policy.tenant_baseline.policy).Statement :
-      contains(s.Action, "bedrock:InvokeModel") && contains(s.Action, "bedrock:Converse")
-      if try(s.Sid, "") == "BedrockInvoke"
-    ])
-    error_message = "BedrockInvoke must still carry the invoke + converse actions"
+      s if try(s.Sid, "") == "BedrockInvokeModelsThroughProfiles"
+      && contains(tolist(s.Resource), "arn:aws:bedrock:*::foundation-model/anthropic.*")
+      && alltrue([for r in tolist(s.Resource) : strcontains(r, ":foundation-model/")])
+      && toset(s.Condition.ArnLike["bedrock:InferenceProfileArn"]) == toset(one([
+        for b in jsondecode(aws_iam_policy.tenant_baseline.policy).Statement : b.Resource if try(b.Sid, "") == "BedrockInvoke"
+      ]))
+      && length(keys(s.Condition)) == 1
+    ]) == 1
+    error_message = "the allowlisted foundation models must be granted only through the profiles BedrockInvoke grants: ArnLike on bedrock:InferenceProfileArn, and no other condition"
   }
 
-  # ...but ApplyGuardrail must NOT ride on the model-scoped invoke statement.
+  # The invoke/converse actions stay on both scoped statements...
+  assert {
+    condition = length([
+      for s in jsondecode(aws_iam_policy.tenant_baseline.policy).Statement :
+      s if contains(["BedrockInvoke", "BedrockInvokeModelsThroughProfiles"], try(s.Sid, ""))
+      && contains(s.Action, "bedrock:InvokeModel") && contains(s.Action, "bedrock:Converse")
+    ]) == 2
+    error_message = "both Bedrock invoke statements must carry the invoke + converse actions"
+  }
+
+  # ...but ApplyGuardrail must NOT ride on either model-scoped statement.
   assert {
     condition = alltrue([
       for s in jsondecode(aws_iam_policy.tenant_baseline.policy).Statement :
       !contains(s.Action, "bedrock:ApplyGuardrail")
-      if try(s.Sid, "") == "BedrockInvoke"
+      if contains(["BedrockInvoke", "BedrockInvokeModelsThroughProfiles"], try(s.Sid, ""))
     ])
-    error_message = "ApplyGuardrail must not ride on the model-scoped BedrockInvoke statement"
+    error_message = "ApplyGuardrail must not ride on a model-scoped Bedrock invoke statement"
   }
 
   # Guardrail is its own statement, scoped to in-account guardrail ARNs, not "*".
@@ -508,9 +546,9 @@ run "tenant_baseline_bedrock_empty_allowlist_grants_nothing" {
   assert {
     condition = length([
       for s in jsondecode(aws_iam_policy.tenant_baseline.policy).Statement :
-      s if try(s.Sid, "") == "BedrockInvoke"
+      s if contains(["BedrockInvoke", "BedrockInvokeModelsThroughProfiles"], try(s.Sid, ""))
     ]) == 0
-    error_message = "an empty allowlist must emit NO BedrockInvoke statement — an empty list is a request for no Bedrock grant, and widening it to Resource=[\"*\"] hands every model to the caller who thought they were removing access"
+    error_message = "an empty allowlist must emit NO Bedrock invoke statement — an empty list is a request for no Bedrock grant, and widening it to Resource=[\"*\"] hands every model to the caller who thought they were removing access"
   }
 
   # The rest of the baseline must survive the omission: dropping the invoke
@@ -536,9 +574,9 @@ run "tenant_baseline_bedrock_explicit_wildcard_is_honoured" {
   assert {
     condition = length([
       for s in jsondecode(aws_iam_policy.tenant_baseline.policy).Statement :
-      s if try(s.Sid, "") == "BedrockInvoke"
-      && contains(tolist(s.Resource), "arn:aws:bedrock:*::foundation-model/*")
-    ]) == 1
+      s if(try(s.Sid, "") == "BedrockInvoke" && contains(tolist(s.Resource), "arn:aws:bedrock:*:123456789012:inference-profile/us.*"))
+      || (try(s.Sid, "") == "BedrockInvokeModelsThroughProfiles" && contains(tolist(s.Resource), "arn:aws:bedrock:*::foundation-model/*"))
+    ]) == 2
     error_message = "an explicit [\"*\"] allowlist must expand to the any-model ARNs — the escape hatch stays reachable, just legible"
   }
 }

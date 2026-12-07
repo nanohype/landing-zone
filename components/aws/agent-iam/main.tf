@@ -38,10 +38,14 @@ locals {
   ssm_prefix = "/eks-agent-platform/${var.cluster_name}/agent-iam"
 
   # Expand the model allowlist into the resource ARNs a Bedrock invoke grant
-  # needs: the foundation-model ARN (AWS-owned, so an empty account segment; any
-  # region) plus the account's cross-region inference profiles that route to it.
-  # Invoking through an inference profile authorizes against BOTH the profile and
-  # the underlying model, so a usable allowlist must grant both forms.
+  # needs: the account's cross-region inference profiles that route to each model,
+  # and the model's foundation-model ARN (AWS-owned, so an empty account segment;
+  # any region). Invoking through an inference profile authorizes against BOTH the
+  # profile and the underlying model, so a usable allowlist must grant both forms.
+  # A tenant reaches a model only through one of these profiles: the model grant
+  # is conditioned on bedrock:InferenceProfileArn, which Bedrock sets on the
+  # foundation-model check of a call made through a profile and leaves absent on a
+  # direct call.
   #
   # The profile ARN is prefixed with an explicit geo set rather than a bare `*`.
   # `inference-profile/*anthropic.*` reads as "the geo prefix, whatever it is",
@@ -55,22 +59,22 @@ locals {
   # preferred region and requires the geo prefix to match the deploy region. A
   # fork deploying elsewhere widens this deliberately, which is the point of it
   # being a variable rather than a literal.
-  # An empty allowlist grants nothing: the BedrockInvoke statement is dropped from
-  # the baseline entirely (see the conditional in the policy below) rather than
+  # An empty allowlist grants nothing: the Bedrock invoke statements are dropped
+  # from the baseline entirely (see the conditional in the policy below) rather than
   # emitted with Resource=["*"]. Empty meaning "everything" is the wrong direction
   # for a grant — the reading a caller expects from [] is none, and it is the value
   # an allowlist rendered from a set of Platform CRs takes whenever that set is
   # empty. Any-model is still reachable by writing ["*"] in the list, where an
   # auditor reading the config can see it.
-  bedrock_baseline_invoke_resources = flatten([
-    for id in var.bedrock_allowed_model_ids : concat(
-      ["arn:${local.partition}:bedrock:*::foundation-model/${id}"],
-      [
-        for geo in var.bedrock_inference_profile_geos :
-        "arn:${local.partition}:bedrock:*:${local.account_id}:inference-profile/${geo}${id}"
-      ],
-    )
+  bedrock_baseline_profile_arns = flatten([
+    for id in var.bedrock_allowed_model_ids : [
+      for geo in var.bedrock_inference_profile_geos :
+      "arn:${local.partition}:bedrock:*:${local.account_id}:inference-profile/${geo}${id}"
+    ]
   ])
+  bedrock_baseline_model_arns = [
+    for id in var.bedrock_allowed_model_ids : "arn:${local.partition}:bedrock:*::foundation-model/${id}"
+  ]
 
   tags = merge(var.tags, {
     Component = "agent-iam"
@@ -183,6 +187,27 @@ resource "aws_iam_policy" "tenant_boundary" {
         Resource = "*"
       },
       {
+        # A tenant reaches a model only through an inference profile, whatever
+        # grant its role carries, extraPolicyArns included. Bedrock sets
+        # bedrock:InferenceProfileArn on the foundation-model check of a call
+        # made through a profile and leaves it absent on a direct call, which
+        # this refuses.
+        Sid    = "DenyFoundationModelsOutsideInferenceProfiles"
+        Effect = "Deny"
+        Action = [
+          "bedrock:InvokeModel",
+          "bedrock:InvokeModelWithResponseStream",
+          "bedrock:Converse",
+          "bedrock:ConverseStream",
+        ]
+        Resource = "arn:${local.partition}:bedrock:*::foundation-model/*"
+        Condition = {
+          Null = {
+            "bedrock:InferenceProfileArn" = "true"
+          }
+        }
+      },
+      {
         # IAM is denied wholesale except on scheduler-invoke roles, where the
         # Allow above (PassRole, scheduler.amazonaws.com only) sets the
         # ceiling. NotResource keeps the deny airtight for every other IAM
@@ -219,7 +244,7 @@ resource "aws_iam_policy" "tenant_baseline" {
       # emitted when there is something to scope it to. An Allow with an empty
       # Resource list is not valid IAM, and an Allow with Resource=["*"] is the
       # opposite of what an empty allowlist asks for.
-      length(local.bedrock_baseline_invoke_resources) == 0 ? [] : [
+      length(local.bedrock_baseline_model_arns) == 0 ? [] : [
         {
           Sid    = "BedrockInvoke"
           Effect = "Allow"
@@ -229,7 +254,30 @@ resource "aws_iam_policy" "tenant_baseline" {
             "bedrock:Converse",
             "bedrock:ConverseStream",
           ]
-          Resource = local.bedrock_baseline_invoke_resources
+          Resource = local.bedrock_baseline_profile_arns
+        },
+      ],
+      # A statement of its own shape, so in a conditional of its own: one
+      # conditional's two results must unify to a single type.
+      length(local.bedrock_baseline_model_arns) == 0 ? [] : [
+        {
+          # The models behind those profiles, reached only through one of them.
+          # The condition holds on the foundation-model check of a call made
+          # through an allowed profile; a direct call carries no profile ARN.
+          Sid    = "BedrockInvokeModelsThroughProfiles"
+          Effect = "Allow"
+          Action = [
+            "bedrock:InvokeModel",
+            "bedrock:InvokeModelWithResponseStream",
+            "bedrock:Converse",
+            "bedrock:ConverseStream",
+          ]
+          Resource = local.bedrock_baseline_model_arns
+          Condition = {
+            ArnLike = {
+              "bedrock:InferenceProfileArn" = local.bedrock_baseline_profile_arns
+            }
+          }
         },
       ],
       [
