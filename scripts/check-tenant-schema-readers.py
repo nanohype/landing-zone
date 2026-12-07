@@ -30,7 +30,7 @@ from _hcl import blank_comments as strip_comments
 from pathlib import Path
 
 # Attributes that legitimately have no resource reader, and why.
-ALLOW = {}
+ALLOW: dict[str, str] = {}
 
 
 

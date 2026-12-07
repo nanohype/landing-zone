@@ -10,7 +10,7 @@ task fmt:check                                        # check formatting (CI use
 task docs                                             # regenerate every component README's inputs/outputs block
 task validate                                         # init + validate every component
 task lint                                             # tflint with AWS plugin
-task typecheck                                        # mypy over the id-masking scripts eks-gitops vendors (mypy.ini)
+task typecheck                                        # mypy over every script under scripts/ (mypy.ini)
 task plan ACCOUNT=workload-development REGION=us-east-1 ENVIRONMENT=development COMPONENT=network
 task apply ACCOUNT=workload-development REGION=us-east-1 ENVIRONMENT=development
 ```
@@ -99,7 +99,7 @@ live/
 1. `task check` — the whole pre-push sequence, listed below with what only CI runs
 2. `task plan ACCOUNT=workload-development REGION=us-east-1 ENVIRONMENT=development COMPONENT=<name>` — dry-run against development
 
-`task check` runs CI's formatting (`tofu fmt` and `terragrunt hcl format`), the component READMEs' generated blocks (it needs terraform-docs, at the version ci.yml installs), validation, lint, the id-masking scripts' type check (it needs mypy and types-PyYAML, at the versions ci.yml installs), `tofu test` suites, gates and their self-tests, the gates' coverage floor (it needs coverage.py), and the credential-less render of every leaf. CI also runs what it does not: checkov and zizmor, the locked providers' vulnerability scan (`task provider-vulns` runs it, given govulncheck and the network), the required-inputs check (`terragrunt hcl validate --inputs`), the PR plan, which needs the plan role, and the tenant re-render, which needs the Platform CRs from other repositories. The individual steps (`fmt:check`, `docs:check`, `validate`, `lint`, `typecheck`, `test`, `gates`, `coverage`, `evaluate`) stay available for a faster loop on one of them.
+`task check` runs CI's formatting (`tofu fmt` and `terragrunt hcl format`), the component READMEs' generated blocks (it needs terraform-docs, at the version ci.yml installs), validation, lint, the scripts' type check (it needs mypy, types-PyYAML and coverage.py, at the versions ci.yml installs), `tofu test` suites, gates and their self-tests, the gates' coverage floor (it needs coverage.py), and the credential-less render of every leaf. CI also runs what it does not: checkov and zizmor, the locked providers' vulnerability scan (`task provider-vulns` runs it, given govulncheck and the network), the required-inputs check (`terragrunt hcl validate --inputs`), the PR plan, which needs the plan role, and the tenant re-render, which needs the Platform CRs from other repositories. The individual steps (`fmt:check`, `docs:check`, `validate`, `lint`, `typecheck`, `test`, `gates`, `coverage`, `evaluate`) stay available for a faster loop on one of them.
 
 ## CI/CD
 
