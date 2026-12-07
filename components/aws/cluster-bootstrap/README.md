@@ -15,7 +15,7 @@
 | region | AWS region | `string` | n/a | yes |
 | vpc\_id | VPC ID for the EKS cluster | `string` | n/a | yes |
 | argocd\_appset\_replicas | Number of ArgoCD ApplicationSet controller replicas | `number` | `2` | no |
-| argocd\_chart\_version | ArgoCD Helm chart version | `string` | `"10.2.3"` | no |
+| argocd\_chart\_version | ArgoCD Helm chart version | `string` | `"10.20.4"` | no |
 | argocd\_repo\_replicas | Number of ArgoCD repo server replicas | `number` | `2` | no |
 | argocd\_server\_replicas | Number of ArgoCD server replicas | `number` | `2` | no |
 | cilium\_operator\_replicas | Number of Cilium operator replicas | `number` | `2` | no |
