@@ -198,7 +198,11 @@ run "roles_carry_no_boundary_by_default" {
 
   variables {
     amp_alert_rules_enabled = true
-    amp_alert_sns_topic_arn = "arn:aws:sns:us-east-1:123456789012:alerts"
+    amp_alert_sns_topic_arns = {
+      critical = "arn:aws:sns:us-east-1:123456789012:alerts-critical"
+      warning  = "arn:aws:sns:us-east-1:123456789012:alerts-warning"
+      info     = "arn:aws:sns:us-east-1:123456789012:alerts-info"
+    }
   }
 
   assert {
@@ -216,8 +220,12 @@ run "roles_carry_the_boundary_they_are_given" {
   command = plan
 
   variables {
-    amp_alert_rules_enabled  = true
-    amp_alert_sns_topic_arn  = "arn:aws:sns:us-east-1:123456789012:alerts"
+    amp_alert_rules_enabled = true
+    amp_alert_sns_topic_arns = {
+      critical = "arn:aws:sns:us-east-1:123456789012:alerts-critical"
+      warning  = "arn:aws:sns:us-east-1:123456789012:alerts-warning"
+      info     = "arn:aws:sns:us-east-1:123456789012:alerts-info"
+    }
     permissions_boundary_arn = "arn:aws:iam::123456789012:policy/platform-boundary"
   }
 
@@ -245,4 +253,100 @@ run "a_boundary_that_is_not_a_policy_arn_is_refused" {
   }
 
   expect_failures = [var.permissions_boundary_arn]
+}
+
+# The Alertmanager sends each alert to the topic its severity label names, and
+# everything else to critical. The routing table is decoded from the rendered
+# definition, both YAML levels, so the assertions read what AMP will load.
+run "each_alert_goes_to_the_topic_its_severity_names" {
+  command = plan
+
+  variables {
+    amp_alert_rules_enabled = true
+    amp_alert_sns_topic_arns = {
+      critical = "arn:aws:sns:us-east-1:123456789012:alerts-critical"
+      warning  = "arn:aws:sns:us-east-1:123456789012:alerts-warning"
+      info     = "arn:aws:sns:us-east-1:123456789012:alerts-info"
+    }
+    amp_alert_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/alerts"
+  }
+
+  assert {
+    condition     = yamldecode(yamldecode(aws_prometheus_alert_manager_definition.this[0].definition).alertmanager_config).route.receiver == "critical"
+    error_message = "the root route must land on critical, so an alert labelled neither warning nor info, or not labelled at all, still pages"
+  }
+
+  assert {
+    condition = [
+      for r in yamldecode(yamldecode(aws_prometheus_alert_manager_definition.this[0].definition).alertmanager_config).route.routes :
+      { receiver = r.receiver, matchers = r.matchers }
+      ] == [
+      { receiver = "warning", matchers = ["severity=\"warning\""] },
+      { receiver = "info", matchers = ["severity=\"info\""] },
+    ]
+    error_message = "the child routes must send severity=warning to warning and severity=info to info, and nothing else"
+  }
+
+  assert {
+    condition = {
+      for r in yamldecode(yamldecode(aws_prometheus_alert_manager_definition.this[0].definition).alertmanager_config).receivers :
+      r.name => [for c in r.sns_configs : c.topic_arn]
+      } == {
+      critical = ["arn:aws:sns:us-east-1:123456789012:alerts-critical"]
+      warning  = ["arn:aws:sns:us-east-1:123456789012:alerts-warning"]
+      info     = ["arn:aws:sns:us-east-1:123456789012:alerts-info"]
+    }
+    error_message = "each severity's receiver must publish to that severity's topic, and only to it"
+  }
+
+  assert {
+    condition = alltrue([
+      for r in yamldecode(yamldecode(aws_prometheus_alert_manager_definition.this[0].definition).alertmanager_config).receivers :
+      alltrue([for c in r.sns_configs : c.sigv4 == { region = "us-east-1", role_arn = aws_iam_role.amp_alertmanager_sns[0].arn }])
+    ])
+    error_message = "every receiver must sign its publish as the Alertmanager role, in the workspace's region"
+  }
+
+  assert {
+    condition = toset(one([
+      for s in jsondecode(aws_iam_role_policy.amp_alertmanager_sns[0].policy).Statement : s.Resource if s.Sid == "PublishAlerts"
+      ])) == toset([
+      "arn:aws:sns:us-east-1:123456789012:alerts-critical",
+      "arn:aws:sns:us-east-1:123456789012:alerts-warning",
+      "arn:aws:sns:us-east-1:123456789012:alerts-info",
+    ])
+    error_message = "the publish role must reach each severity topic, and no other"
+  }
+
+  assert {
+    condition = one([
+      for s in jsondecode(aws_iam_role_policy.amp_alertmanager_sns[0].policy).Statement : s.Resource if s.Sid == "EncryptAlerts"
+    ]) == "arn:aws:kms:us-east-1:123456789012:key/alerts"
+    error_message = "the publish role must be able to encrypt with the topics' key, or SNS accepts the publish and drops it"
+  }
+}
+
+run "alert_rules_without_topics_are_refused" {
+  command = plan
+
+  variables {
+    amp_alert_rules_enabled = true
+  }
+
+  expect_failures = [var.amp_alert_sns_topic_arns]
+}
+
+run "a_severity_topic_that_is_not_an_sns_arn_is_refused" {
+  command = plan
+
+  variables {
+    amp_alert_rules_enabled = true
+    amp_alert_sns_topic_arns = {
+      critical = "arn:aws:sns:us-east-1:123456789012:alerts-critical"
+      warning  = "alerts-warning"
+      info     = "arn:aws:sns:us-east-1:123456789012:alerts-info"
+    }
+  }
+
+  expect_failures = [var.amp_alert_sns_topic_arns]
 }

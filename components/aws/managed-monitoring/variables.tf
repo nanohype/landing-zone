@@ -67,8 +67,8 @@ variable "amg_viewer_user_ids" {
 
 variable "amp_alert_rules_enabled" {
   description = <<-EOT
-    Install the AMP workspace's Alertmanager definition, routing every alert to the
-    SNS topic named by amp_alert_sns_topic_arn.
+    Install the AMP workspace's Alertmanager definition, routing each alert to the
+    severity topic amp_alert_sns_topic_arns names for it.
 
     Off by default and refused without a destination: an Alertmanager whose route
     lands on a receiver with no configuration is a VALID config that silently
@@ -83,38 +83,49 @@ variable "amp_alert_rules_enabled" {
   default     = false
 }
 
-variable "amp_alert_sns_topic_arn" {
+variable "amp_alert_sns_topic_arns" {
   description = <<-EOT
-    SNS topic the AMP Alertmanager publishes to. Required when
-    amp_alert_rules_enabled is set.
+    The severity topics the AMP Alertmanager publishes to, one per tier. An alert
+    labelled severity="warning" goes to warning and one labelled severity="info" to
+    info. Every other alert goes to critical, an unlabelled one included, so an
+    alert nobody classified still pages. Required when amp_alert_rules_enabled is
+    set.
 
-    Wire it to a severity topic the observability component publishes — it writes
-    each tier's ARN to `/eks-agent-platform/<cluster>/observability/alerts_<severity>_topic_arn`,
-    and exports the same set as sns_topic_arns.
+    Pass the observability component's sns_topic_arns output whole. It carries the
+    three tiers in either of its modes, and writes each one's ARN to
+    `/eks-agent-platform/<cluster>/observability/alerts_<severity>_topic_arn`.
   EOT
-  type        = string
-  default     = ""
+  type = object({
+    critical = string
+    warning  = string
+    info     = string
+  })
+  default = null
 
   validation {
-    condition     = !var.amp_alert_rules_enabled || var.amp_alert_sns_topic_arn != ""
-    error_message = "amp_alert_rules_enabled needs amp_alert_sns_topic_arn: an Alertmanager route to a receiver with no destination is a valid config that discards every alert, so the flag is refused without somewhere to send them."
+    condition     = !var.amp_alert_rules_enabled || var.amp_alert_sns_topic_arns != null
+    error_message = "amp_alert_rules_enabled needs amp_alert_sns_topic_arns: an Alertmanager route to a receiver with no destination is a valid config that discards every alert, so the flag is refused without somewhere to send them."
   }
 
   validation {
-    condition     = var.amp_alert_sns_topic_arn == "" || can(regex("^arn:aws[a-z-]*:sns:", var.amp_alert_sns_topic_arn))
-    error_message = "amp_alert_sns_topic_arn must be an SNS topic ARN."
+    condition = alltrue([
+      for arn in try([var.amp_alert_sns_topic_arns.critical, var.amp_alert_sns_topic_arns.warning, var.amp_alert_sns_topic_arns.info], []) :
+      can(regex("^arn:aws[a-z-]*:sns:", arn))
+    ])
+    error_message = "Each of amp_alert_sns_topic_arns' critical, warning and info must be an SNS topic ARN."
   }
 }
 
 variable "amp_alert_kms_key_arn" {
   description = <<-EOT
-    CMK encrypting amp_alert_sns_topic_arn, if it carries one. The Alertmanager's
-    publish role is granted kms:GenerateDataKey*/Decrypt on it, scoped by
-    kms:ViaService to SNS.
+    CMK encrypting the amp_alert_sns_topic_arns topics, if they carry one. The
+    observability component encrypts its three tiers with one key, and so does
+    shared-observability. The Alertmanager's publish role is granted
+    kms:GenerateDataKey*/Decrypt on it, scoped by kms:ViaService to SNS.
 
-    Empty means the topic uses SSE-SNS or no encryption. Getting this wrong fails
+    Empty means the topics use SSE-SNS or no encryption. Getting this wrong fails
     the same silent way an absent receiver does: SNS accepts the publish and the
-    encrypt is denied, so leave it set whenever the topic has a CMK.
+    encrypt is denied, so leave it set whenever the topics have a CMK.
   EOT
   type        = string
   default     = ""

@@ -457,17 +457,21 @@ def mutations() -> list[Mutation]:
         ),
         Mutation(
             "check-version-coverage.py",
-            "a workflow pins a tool version no Renovate customManager matches",
-            # A real input line, not a commented one: the gate deliberately
-            # ignores comments, so commenting the pin would test that it ignores
-            # comments rather than that it catches an unwatched pin.
+            "a pip install names a second package, past the one Renovate's pip "
+            "pattern reaches, so the line matches a manager and its second pin is "
+            "watched by nothing",
+            # A real step line, not a commented one: the gate deliberately ignores
+            # comments, so commenting the pin would test that it ignores comments
+            # rather than that it catches an unwatched pin. The line keeps a
+            # watched first pin, so a gate that asks whether any manager matches
+            # the LINE passes it, and only one that asks per pin catches it.
             lambda t: _edit(
                 t,
                 ".github/workflows/ci.yml",
-                'python-version: "3.12"',
-                'python-version: "3.12"\n          helm-version: "3.16"',
+                "pip install --quiet pyyaml==",
+                "pip install --quiet blind-spot-first==1.0.0 pyyaml==",
             ),
-            marker='helm-version: "3.16"',
+            marker="blind-spot-first==1.0.0",
         ),
         Mutation(
             "check-roots-tested.py",
