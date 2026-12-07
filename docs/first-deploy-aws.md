@@ -218,8 +218,10 @@ task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=m
 # Druid analytics tenant
 task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=druid
 
-# Route 53 hosted zone (if attaching ingress hostnames)
-task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=dns
+# Route 53 hosted zone (if attaching ingress hostnames). The domain comes from the
+# shell, not the leaf, and the zone must be delegated while the apply waits on its
+# certificate (docs/operations.md, Domains).
+DNS_DOMAIN=<the environment's domain> task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=dns
 ```
 
 After `managed-monitoring`, bootstrap the Amazon Managed Grafana service-account token into Secrets Manager (one-time):

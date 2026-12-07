@@ -7,16 +7,23 @@ include "envcommon" {
   merge_strategy = "deep"
 }
 
+locals {
+  # This environment's public domain, supplied at deploy time rather than written
+  # in this public repository (docs/operations.md, Domains). Unset, it is empty,
+  # and the plan refuses it.
+  domain = get_env("DNS_DOMAIN", "")
+}
+
 inputs = {
-  domain_name        = "staging.example.com"
+  domain_name        = local.domain
   dns_mode           = "create"
   enable_dnssec      = false
   subdomain_prefixes = []
 
   acm_certificates = {
     wildcard = {
-      domain_name               = "*.staging.example.com"
-      subject_alternative_names = ["staging.example.com"]
+      domain_name               = "*.${local.domain}"
+      subject_alternative_names = [local.domain]
     }
   }
 }

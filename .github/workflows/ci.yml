@@ -1403,6 +1403,20 @@ jobs:
           fi
           echo "AWS_ROLE_ARN and TERRAGRUNT_ACCOUNT_ID are set at neither repository nor organization level, as a secret or as a variable."
 
+      - name: Require DNS_DOMAIN to be an environment variable only
+        # Each environment's domain is the DNS_DOMAIN variable on its own GitHub
+        # Environment. A repository or organization variable of that name would be
+        # inherited by every environment without its own, and one environment's
+        # domain planned into another's account.
+        env:
+          INHERITED_DNS_DOMAIN: ${{ vars.DNS_DOMAIN != '' }}
+        run: |
+          if [ "$INHERITED_DNS_DOMAIN" != "false" ]; then
+            echo "::error title=DNS_DOMAIN is a repository or organization variable::DNS_DOMAIN is set as a repository or organization variable, which every environment without its own would inherit, so one environment's domain would be planned into another's account. Delete a repository variable (gh variable delete DNS_DOMAIN --repo <owner>/<repo>); for an organization variable, narrow its repository access so this repository no longer sees it, or delete it (gh variable delete DNS_DOMAIN --org <org>) if nothing else uses it. Set it on the plan environment instead, as the development domain (see docs/operations.md, Domains)."
+            exit 1
+          fi
+          echo "DNS_DOMAIN is set at neither repository nor organization level."
+
   plan:
     name: Plan (${{ matrix.cloud }}/${{ matrix.env }}/${{ matrix.component }})
     needs: [discover, validate, refuse-inherited-config]
@@ -1576,9 +1590,16 @@ jobs:
         # command, init included, so a backend or variable needing a value
         # fails the plan at once instead of holding it. A failure still exits
         # non-zero and fails the build.
+        #
+        # DNS_DOMAIN is the development domain, the plan environment's
+        # DNS_DOMAIN variable. The dns and private-dns leaves read it, so it stays
+        # out of this public repository, and refuse it empty at plan
+        # (docs/operations.md, Domains). It names a zone and never an account, so it
+        # is a variable, which scripts/workflow-id-masking.toml allows here.
         env:
           TERRAGRUNT_ACCOUNT_ID: ${{ secrets.TERRAGRUNT_ACCOUNT_ID }}
           TF_INPUT: "false"
+          DNS_DOMAIN: ${{ vars.DNS_DOMAIN }}
         run: terragrunt run --non-interactive -- plan -input=false -lock=false -no-color
 
   merge-gate:
