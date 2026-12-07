@@ -1,5 +1,16 @@
 # cluster-bootstrap
 
+## Envoy AI Gateway seeds
+
+On a cluster that `enable_agent_platform` labels `eks-agent-platform/enabled`, the same apply creates two Secrets Manager secrets, which the eks-gitops catalog reads through its `aws-secrets-manager` ClusterSecretStore:
+
+| Secret | Seeds the encryption of |
+|---|---|
+| `<cluster_name>-ai-gateway-mcp-session-seed` | Envoy AI Gateway's MCP session ids |
+| `<cluster_name>-ai-gateway-file-id-seed` | the Files and Batch ids it hands out |
+
+Each holds `{"seed": "<value>"}`, where the value is 64 random letters and digits, made once and never rotated in place: a new seed voids every id the old one encrypted. The value is an ephemeral `random_password` written through `secret_string_wo` at a fixed `secret_string_wo_version`, so it reaches neither a plan file nor state, and no later apply rewrites it. As the catalog's other cluster-scoped secrets do, both use the account's default Secrets Manager key and no recovery window, so a cluster rebuilt under the same name can recreate them.
+
 ## Inputs and outputs
 
 <!-- BEGIN_TF_DOCS -->

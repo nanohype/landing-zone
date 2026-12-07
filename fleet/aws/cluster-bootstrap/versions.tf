@@ -29,6 +29,11 @@ terraform {
       source  = "hashicorp/tls"
       version = "~> 4.0"
     }
+    # ephemeral "random_password" (the AI gateway seeds) arrived in 3.7.
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
+    }
   }
 
   # Partial S3 backend. A provider-opentofu Workspace fills bucket/key/region via

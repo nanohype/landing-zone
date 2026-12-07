@@ -24,6 +24,10 @@
 # calls, and passes or fails on the caller's token, wherever one is set. The
 # tenants-repo runs at the end set the URL and assert what the deploy key and
 # ArgoCD's repository Secret are given.
+#
+# random is not mocked: the AI gateway seeds' ephemeral random_password draws
+# locally and calls nothing, and the runs at the end assert where its value
+# goes and where it does not.
 
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
@@ -369,5 +373,63 @@ run "tenants_repo_https_url_names_the_same_repository" {
   assert {
     condition     = github_repository_deploy_key.argocd_tenants[0].repository == "tenants" && local.tenants_repo_owner == "nanohype"
     error_message = "https://github.com/nanohype/tenants.git must register the key on repository tenants with the github provider's owner nanohype"
+  }
+}
+
+# ── the Envoy AI Gateway seeds ──
+#
+# eks-gitops' catalog reads each seed by name through its one ClusterSecretStore,
+# so the names are the contract: <cluster_name>-ai-gateway-mcp-session-seed and
+# <cluster_name>-ai-gateway-file-id-seed, the cluster_name the cluster Secret is
+# labelled with. A seed is made once and never rotated in place, so the value goes
+# through secret_string_wo, which state never holds, at a version pinned to 1,
+# which no apply moves.
+run "an_agent_platform_cluster_gets_both_ai_gateway_seeds" {
+  command = plan
+
+  assert {
+    condition     = toset(keys(aws_secretsmanager_secret.ai_gateway_seed)) == toset(["mcp-session", "file-id"])
+    error_message = "a cluster labelled eks-agent-platform/enabled must get exactly the MCP session seed and the file id seed"
+  }
+
+  assert {
+    condition = (
+      aws_secretsmanager_secret.ai_gateway_seed["mcp-session"].name == "${var.cluster_name}-ai-gateway-mcp-session-seed" &&
+      aws_secretsmanager_secret.ai_gateway_seed["file-id"].name == "${var.cluster_name}-ai-gateway-file-id-seed"
+    )
+    error_message = "each seed must be named <cluster_name>-ai-gateway-<seed>-seed, the name the catalog's ExternalSecrets read"
+  }
+
+  assert {
+    condition     = kubernetes_secret_v1.argocd_cluster.metadata[0].labels["cluster_name"] == var.cluster_name
+    error_message = "the seeds are named for the cluster_name the cluster Secret is labelled with, so the two must be one value"
+  }
+
+  assert {
+    condition     = alltrue([for s in aws_secretsmanager_secret.ai_gateway_seed : s.recovery_window_in_days == 0])
+    error_message = "a seed must have no recovery window, as the catalog's other cluster-scoped secrets, so a rebuilt cluster can recreate it under the same name"
+  }
+
+  assert {
+    condition     = alltrue([for v in aws_secretsmanager_secret_version.ai_gateway_seed : v.secret_string == null && v.secret_string_wo_version == 1])
+    error_message = "each seed must be written through secret_string_wo at version 1, so it never reaches state and no apply rewrites it"
+  }
+}
+
+run "a_cluster_without_the_agent_platform_gets_no_seeds" {
+  command = plan
+
+  variables {
+    enable_agent_platform = false
+  }
+
+  assert {
+    condition     = length(aws_secretsmanager_secret.ai_gateway_seed) == 0 && length(aws_secretsmanager_secret_version.ai_gateway_seed) == 0
+    error_message = "a cluster that leaves the agent platform off reads no gateway seed, so it must get none"
+  }
+
+  assert {
+    condition     = !contains(keys(kubernetes_secret_v1.argocd_cluster.metadata[0].labels), "eks-agent-platform/enabled")
+    error_message = "the seeds and the eks-agent-platform/enabled label share one switch"
   }
 }
