@@ -162,6 +162,8 @@ task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=c
 
 Replace `<env>` with `development`/`staging`/`production` and account accordingly.
 
+Amazon Managed Grafana authenticates through IAM Identity Center (`managed-monitoring`'s `amg_authentication_providers` defaults to `["AWS_SSO"]`), so Identity Center must be enabled for the organization, as in step 1 above, before an environment's `managed-monitoring` applies. `cluster-bootstrap` waits on `managed-monitoring` in every workload environment and on the hub. Without Identity Center the Grafana workspace fails to create, `cluster-bootstrap` cannot apply (`run --all` skips it), and the cluster gets neither Cilium nor ArgoCD.
+
 ### Get kubectl access (after `cluster` succeeds)
 
 ```bash
