@@ -53,24 +53,25 @@ Order within the org layer is flexible -- these components have no inter-depende
 4. cluster-addons             (depends on cluster)
 5. secrets                    (depends on cluster)
 6. observability              (depends on cluster)
-7. agent-iam                  (depends on cluster + secrets; mints the operator role + tenant boundary)
-8. druid                      (depends on network + cluster)
-9. pipeline                   (depends on network + cluster)
-10. governance                (depends on cluster)
-11. private-dns               (depends on cluster)
-12. managed-monitoring        (depends on cluster; the environment's own AMP/AMG workspaces)
-13. tenant-substrate          (depends on network + cluster; provisions each tenant's declared datastores)
-14. cost                      (standalone)
-15. dns                       (standalone)
-16. backup                    (standalone)
-17. break-glass               (standalone)
-18. service-quotas            (standalone)
-19. model-import              (standalone; environment+account+region-scoped Bedrock import substrate)
+7. bedrock-guardrail          (standalone; the account's agent-platform guardrail, which agent-iam reads)
+8. agent-iam                  (depends on cluster + secrets + bedrock-guardrail; mints the operator role + tenant boundary)
+9. druid                      (depends on network + cluster)
+10. pipeline                  (depends on network + cluster)
+11. governance                (depends on cluster)
+12. private-dns               (depends on cluster)
+13. managed-monitoring        (depends on cluster; the environment's own AMP/AMG workspaces)
+14. tenant-substrate          (depends on network + cluster; provisions each tenant's declared datastores)
+15. cost                      (standalone)
+16. dns                       (standalone)
+17. backup                    (standalone)
+18. break-glass               (standalone)
+19. service-quotas            (standalone)
+20. model-import              (standalone; environment+account+region-scoped Bedrock import substrate)
 ```
 
-Steps 3-12 can run in parallel within their dependency tier; `tenant-substrate` (13) provisions a
+Steps 3-13 can run in parallel within their dependency tier; `tenant-substrate` (14) provisions a
 tenant's declared datastores, its `var.tenants` map rendered from the Platform CRs — the operator
-owns the tenant IAM + Pod Identity (see [First-time AWS Deploy](first-deploy-aws.md)). Steps 14-19
+owns the tenant IAM + Pod Identity (see [First-time AWS Deploy](first-deploy-aws.md)). Steps 15-20
 can run at any time.
 
 Every component in that list has a live root in **all three** workload environments, so the

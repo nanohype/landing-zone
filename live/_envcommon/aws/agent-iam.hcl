@@ -53,10 +53,24 @@ dependency "secrets" {
   mock_outputs_merge_strategy_with_state  = "shallow"
 }
 
+# The guardrail the tenant baseline and boundary name once
+# enforce_bedrock_guardrail is on in a leaf. bedrock-guardrail depends on nothing,
+# so it applies ahead of this; off, the ARN changes no policy.
+dependency "bedrock_guardrail" {
+  config_path = "../bedrock-guardrail"
+  mock_outputs = {
+    guardrail_arn = "arn:aws:bedrock:us-east-1:123456789012:guardrail/mockguardrail"
+  }
+  mock_outputs_allowed_terraform_commands = get_env("MOCK_OUTPUTS_IN_PLAN", "true") == "true" ? ["init", "validate", "plan", "destroy"] : ["init", "validate", "destroy"]
+  mock_outputs_merge_strategy_with_state  = "shallow"
+}
+
 inputs = {
   oidc_provider_arn = dependency.cluster.outputs.oidc_provider_arn
   oidc_issuer       = dependency.cluster.outputs.oidc_issuer
   cluster_name      = dependency.cluster.outputs.cluster_name
   data_kms_key_arn  = dependency.secrets.outputs.kms_key_arn
-  team              = "platform"
+
+  bedrock_guardrail_arn = dependency.bedrock_guardrail.outputs.guardrail_arn
+  team                  = "platform"
 }

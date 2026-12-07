@@ -284,6 +284,7 @@ declaration — there is no per-app substrate component.
 | **agent-iam** | Operator IRSA role (mints tenant roles under `/eks-agent-platform/tenants/`, boundary-gated), tenant permissions boundary + baseline policy, model-artifacts + eval-reports S3 buckets, operator SSM parameters | platform |
 | **tenant-substrate** | Per-tenant Aurora / DynamoDB / S3 / SQS / ElastiCache / MSK provisioned from `Platform.spec.datastores` (`var.tenants` rendered from the Platform CRs) — datastores + security groups only; the tenant IAM is the operator's. Each store carries `PlatformId` so its spend reaches a tenant in Cost Explorer and CUR | per-tenant |
 | **model-import** | Import-time substrate for Bedrock Custom Model Import: the S3 staging bucket open-weight files land in, and the role Bedrock assumes to read them. Open-weight models then serve through the ordinary Bedrock runtime, with no GPU nodes | platform |
+| **bedrock-guardrail** | The account's one Bedrock guardrail for the agent platform (content filters on prompts and responses, a prompt-attack filter on prompts) and its numbered version, published to SSM for Bedrock callers. agent-iam's `enforce_bedrock_guardrail` holds every tenant model call to one of its numbered versions, off until every caller sends it | platform |
 
 ### Fleet & Portal Layer
 
@@ -412,7 +413,7 @@ those are is answered by `grep -l 'variable "team"' -A4 components/aws/*/variabl
 
 | Team | Components |
 |------|-----------|
-| **platform** | network, cluster, cluster-addons, cluster-bootstrap, dns, private-dns, shared-dns, service-quotas, github-oidc, agent-iam, model-import, fleet-hub, fleet-vend, fleet-unwedge, portal-hub, portal-spoke, all org-* |
+| **platform** | network, cluster, cluster-addons, cluster-bootstrap, dns, private-dns, shared-dns, service-quotas, github-oidc, agent-iam, model-import, bedrock-guardrail, fleet-hub, fleet-vend, fleet-unwedge, portal-hub, portal-spoke, all org-* |
 | **sre** | observability, backup |
 | **security** | governance, secrets, break-glass |
 | **data-platform** | druid, pipeline, tenant-substrate |
