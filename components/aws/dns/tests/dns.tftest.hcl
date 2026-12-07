@@ -404,3 +404,36 @@ run "zone_tags_all_over_route53_limit_fail_the_plan" {
     aws_route53_zone.primary,
   ]
 }
+
+# The live leaves read the domain from DNS_DOMAIN at deploy time. Left unset it
+# arrives empty, and the plan refuses it before a zone or a certificate is
+# planned for the empty name.
+run "an_unset_domain_is_refused" {
+  command = plan
+
+  variables {
+    domain_name = ""
+  }
+
+  expect_failures = [var.domain_name]
+}
+
+run "a_domain_that_is_not_a_dns_name_is_refused" {
+  command = plan
+
+  variables {
+    domain_name = "Example.com."
+  }
+
+  expect_failures = [var.domain_name]
+}
+
+run "a_single_label_domain_is_refused" {
+  command = plan
+
+  variables {
+    domain_name = "localhost"
+  }
+
+  expect_failures = [var.domain_name]
+}

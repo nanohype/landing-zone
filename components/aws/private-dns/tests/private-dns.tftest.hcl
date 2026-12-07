@@ -338,3 +338,15 @@ run "zone_tags_all_over_route53_limit_fail_the_plan" {
     aws_route53_zone.private,
   ]
 }
+
+# The live leaves build the zone as internal.<DNS_DOMAIN>. Left unset, the name
+# ends in a dot, and the plan refuses it.
+run "a_zone_built_from_an_unset_domain_is_refused" {
+  command = plan
+
+  variables {
+    private_zones = ["internal."]
+  }
+
+  expect_failures = [var.private_zones]
+}
