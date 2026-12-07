@@ -67,3 +67,11 @@ output "namespace" {
   description = "Kubernetes namespace for this tenant's governance workloads"
   value       = local.namespace
 }
+
+output "permissions_boundaries" {
+  description = "The permissions boundary each of the tenant's workload identities carries, keyed by identity (null when none). Lets the component's tests check that a boundary reached every role."
+  value = {
+    audit_writer   = module.audit_writer_irsa.permissions_boundary
+    governance_api = module.governance_api_irsa.permissions_boundary
+  }
+}
