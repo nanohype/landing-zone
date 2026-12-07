@@ -117,7 +117,7 @@ variable "cilium_version" {
   # than raised here alone.
   description = "Cilium Helm chart version. Keep equal to eks-gitops addons-networking."
   type        = string
-  default     = "1.19.11" # helm-chart cilium https://helm.cilium.io/
+  default     = "1.20.5" # helm-chart cilium https://helm.cilium.io/
 }
 
 variable "cilium_operator_replicas" {
