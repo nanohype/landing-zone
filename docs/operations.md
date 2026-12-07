@@ -49,7 +49,7 @@ If the apply times out before the delegation resolves, plan and apply the leaf a
 
 ## Deployment Order
 
-For a from-scratch deployment, components must be applied in dependency order: `network -> cluster -> workloads + standalone`.
+For a from-scratch deployment, apply each component after every component its leaves depend on, in the order below.
 
 ### Organization (run first, once)
 
@@ -67,32 +67,38 @@ Order within the org layer is flexible -- these components have no inter-depende
 ### Per Environment (development -> staging -> production)
 
 ```
-1. network                    (create mode by default; adopt mode participates in a shared VPC)
-2. cluster
-3. cluster-bootstrap          (depends on cluster)
-4. cluster-addons             (depends on cluster)
-5. secrets                    (depends on cluster)
-6. observability              (depends on cluster)
-7. bedrock-guardrail          (standalone; the account's agent-platform guardrail, which agent-iam reads)
-8. agent-iam                  (depends on cluster + secrets + bedrock-guardrail; mints the operator role + tenant boundary)
-9. druid                      (depends on network + cluster)
-10. pipeline                  (depends on network + cluster)
-11. governance                (depends on cluster)
-12. private-dns               (depends on cluster)
-13. managed-monitoring        (depends on cluster; the environment's own AMP/AMG workspaces)
-14. tenant-substrate          (depends on network + cluster; provisions each tenant's declared datastores)
-15. cost                      (standalone)
-16. dns                       (standalone)
+1. network                    (standalone; create mode by default, adopt mode participates in a shared VPC)
+2. cluster                    (depends on network)
+3. cluster-addons             (depends on cluster)
+4. secrets                    (depends on cluster)
+5. observability              (depends on cluster)
+6. managed-monitoring         (depends on cluster + observability; observability in staging and production only. The environment's own AMP/AMG workspaces)
+7. dns                        (standalone; the environment's public zone and wildcard certificate)
+8. cluster-bootstrap          (depends on network + cluster + cluster-addons + dns + managed-monitoring)
+9. bedrock-guardrail          (standalone; the account's agent-platform guardrail, which agent-iam reads)
+10. agent-iam                 (depends on cluster + secrets + bedrock-guardrail; mints the operator role + tenant boundary)
+11. druid                     (depends on network + cluster)
+12. pipeline                  (depends on network + cluster)
+13. governance                (depends on cluster)
+14. private-dns               (depends on network)
+15. tenant-substrate          (depends on network + cluster; provisions each tenant's declared datastores)
+16. cost                      (standalone)
 17. backup                    (standalone)
 18. break-glass               (standalone)
 19. service-quotas            (standalone)
 20. model-import              (standalone; environment+account+region-scoped Bedrock import substrate)
 ```
 
-Steps 3-13 can run in parallel within their dependency tier; `tenant-substrate` (14) provisions a
-tenant's declared datastores, its `var.tenants` map rendered from the Platform CRs — the operator
-owns the tenant IAM + Pod Identity (see [First-time AWS Deploy](first-deploy-aws.md)). Steps 15-20
-can run at any time.
+A step needs only the components its entry names, so steps whose dependencies have applied can
+run in parallel, and a standalone step can run at any point before the first step that names it:
+`dns` before `cluster-bootstrap`, `bedrock-guardrail` before `agent-iam`. `tenant-substrate`
+provisions a tenant's declared datastores, its `var.tenants` map rendered from the Platform CRs —
+the operator owns the tenant IAM + Pod Identity (see [First-time AWS Deploy](first-deploy-aws.md)).
+
+`scripts/check-deploy-order.py` holds this list to the leaves: each step comes after every
+component its leaves depend on in any workload environment, and its entry names exactly those
+components, or says it is standalone. It holds the first-deploy guide's sequence to the same
+dependencies, so a new dependency, or a reorder that breaks one, fails CI.
 
 Amazon Managed Grafana authenticates through IAM Identity Center (`managed-monitoring`'s `amg_authentication_providers` defaults to `["AWS_SSO"]`), so Identity Center must be enabled for the organization before an environment's `managed-monitoring` applies. `cluster-bootstrap` waits on `managed-monitoring` in every workload environment and on the hub. Without Identity Center the Grafana workspace fails to create, `cluster-bootstrap` cannot apply (`run --all` skips it), and the cluster gets neither Cilium nor ArgoCD.
 
@@ -164,6 +170,7 @@ Using `task apply ACCOUNT=<account> REGION=<region> ENVIRONMENT=<env>` (without 
 | **tenant-schema-readers** | Runs `scripts/check-tenant-schema-readers.py` -- every field a `tenants` object type declares must be read by a resource in that component. A field with no reader is a control an operator can set, sees accepted, and believes is in force. |
 | **name-lengths** | Runs `scripts/check-name-lengths.py` -- every IAM role, user, policy and instance-profile name and every S3 bucket name the tree composes, and the name inputs of the registry modules it lists, must fit AWS's limit for every value the root's `length()` validations accept. AWS refuses an over-long name at apply, after a plan that showed nothing, with the resources ahead of it already created. It also holds each input envcommon fills from another root's output (`cluster_name = dependency.cluster.outputs.cluster_name`) within what the producing root's validations accept, so the producer refuses at its own plan a name its consumer would refuse after the producer is built. |
 | **role-boundaries** | Runs `scripts/check-role-boundaries.py` -- every IAM role the tree creates must carry a permissions boundary its component controls: an `aws_iam_role` or `aws_iam_user` resource, every call into a module whose roles read a boundary input, and every role a registry module call switches on (`REGISTRY_ROLES`: the eks cluster and node-group roles, both karpenter roles, the rds-aurora monitoring role, the vpc flow-log role, an s3-bucket file system's role). The boundary must resolve, through locals and conditionals, to the component's boundary input (`permissions_boundary_arn`, or a prefixed one such as `cluster_permissions_boundary_arn`) or to a boundary policy the component creates itself. A role created without one plans, applies and works, and the fleet roles' CreateRole gate then refuses it in a vend, after a plan that showed nothing. |
+| **deploy-order** | Runs `scripts/check-deploy-order.py` -- the [deployment order](#deployment-order) applies each component after every component its workload leaves depend on, in any environment, and each entry names exactly those components or says it is standalone; `docs/first-deploy-aws.md` applies each component after what it depends on. Both documents had put `cluster-bootstrap` ahead of the `cluster-addons`, `dns` and `managed-monitoring` leaves it reads, so following either failed its plan. |
 | **gate-coverage** | Runs `scripts/gate-coverage.py`: every gate and every self-test under coverage.py, `check-gates-detect.py`'s controls included as subprocesses, then holds each Python script under `scripts/` to the line and branch floor `scripts/gate-coverage.toml` sets (75% and 60%; a script held higher is listed there with its reason). A line no run reaches is a check that has never fired, which an edit can delete with every job green. A gate or self-test that fails fails the job. |
 | **typecheck** | Runs mypy (`mypy.ini`) over every Python script under `scripts/`, with the PyYAML stubs and coverage.py installed so it sees through their imports. A type error in a gate is a crash on the path that reaches it, which is often the refusal the gate exists for. nanohype/eks-gitops vendors `scripts/check-workflow-id-masking.py` and `scripts/mask-aws-ids.py` and type-checks them under its own mypy, at the version pinned here. |
 | **workflow-id-masking** | Runs `scripts/check-workflow-id-masking.py` against this repository's policy, `scripts/workflow-id-masking.toml`, and the self-tests of both it and `scripts/mask-aws-ids.sh` -- every AWS account id and role ARN a workflow reads is a secret on the environment its job declares, never a variable, and reaches a step only whole; the first step that receives one runs the mask script as its first command, unconditionally; none reaches a workflow- or job-level env, `run:` text or an action input ahead of the mask; and each workflow refuses a name it reads as a secret while it is a variable at any level, or a secret at repository or organization level. See [Account ids in the Actions logs](#account-ids-in-the-actions-logs). |
