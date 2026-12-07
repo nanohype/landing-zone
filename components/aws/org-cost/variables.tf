@@ -86,6 +86,18 @@ variable "cost_categories" {
   }
 }
 
+variable "cost_allocation_tag_keys" {
+  description = "User-defined tag keys to activate as cost allocation tags, so Cost Explorer, the CUR and budget tag filters can use them. Environment comes first: every cost budget filters on it and sees $0 until it is active. PlatformId, which tenant-substrate stamps on each tenant datastore, comes next. AWS lists a key only once a resource carrying it has billed, up to 24 hours after, and an apply naming a key it does not list yet fails. Add a key after it has billed. Empty, the default, activates none."
+  type        = list(string)
+  default     = []
+
+  # The provider refuses an empty key or one over 1,024 characters only at apply.
+  validation {
+    condition     = alltrue([for k in var.cost_allocation_tag_keys : length(k) >= 1 && length(k) <= 1024])
+    error_message = "every cost_allocation_tag_keys entry must be 1 to 1024 characters."
+  }
+}
+
 variable "team" {
   description = "Owning team for this component"
   type        = string
