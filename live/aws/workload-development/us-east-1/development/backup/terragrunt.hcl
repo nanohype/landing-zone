@@ -10,6 +10,9 @@ include "envcommon" {
 inputs = {
   enable_vault_lock = false
 
+  # Restore testing stays off here: development's recovery points are disposable,
+  # and each test run provisions real resources. Staging and production run it.
+
   backup_plans = {
     daily = {
       schedule       = "cron(0 3 * * ? *)"
