@@ -2,6 +2,10 @@ data "aws_caller_identity" "current" {}
 
 locals {
   account_id = data.aws_caller_identity.current.account_id
+  # The boundary every tenant's workload identities carry. Empty means none, which
+  # IAM must receive as null rather than as an empty string.
+  permissions_boundary = var.permissions_boundary_arn != "" ? var.permissions_boundary_arn : null
+
   tags = merge(var.tags, {
     Component = "druid"
     Team      = var.team
@@ -23,5 +27,6 @@ module "tenant" {
   cluster_name          = var.cluster_name
   force_destroy_buckets = var.force_destroy_buckets
   backup_policy         = var.backup_policy
+  permissions_boundary  = local.permissions_boundary
   tags                  = local.tags
 }

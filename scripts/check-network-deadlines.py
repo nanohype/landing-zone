@@ -134,7 +134,7 @@ UNBOUNDED = {
 # nothing. Every other git or helm call is a network call. Reporting a local call
 # as an unbounded network call is the false positive that gets a gate switched
 # off.
-LOCAL = {
+LOCAL: dict[str, set[str]] = {
     "git": {"add", "commit", "rm", "checkout", "diff", "status", "log", "config", "init",
             "rev-parse", "ls-files"},
     "helm": {"template", "show", "lint"},
@@ -142,7 +142,7 @@ LOCAL = {
 
 # The subcommands of go, tofu and tflint that reach the network. Their other
 # calls (`go vet`, `tofu validate`, a tflint lint run) read only the tree.
-NETWORK = {
+NETWORK: dict[str, set[tuple[str, ...]]] = {
     "go": {("build",), ("get",), ("install",), ("run",), ("test",), ("mod", "download"),
            ("mod", "tidy")},
     "tofu": {("init",)},
@@ -210,7 +210,8 @@ def blank_comment_bodies(text: str) -> str:
 def logical_lines(code: str) -> list[tuple[int, str]]:
     """(line number of its first line, text) for each line, continuations joined."""
     out: list[tuple[int, str]] = []
-    first, parts = 0, []
+    first = 0
+    parts: list[str] = []
     for n, line in enumerate(code.splitlines(), 1):
         if not parts:
             first = n

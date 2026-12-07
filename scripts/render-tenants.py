@@ -403,7 +403,7 @@ ONE_STORE = "kind: Platform\nmetadata: {name: alpha}\nspec:\n  datastores:\n    
 # (name, files in the scratch tree, arguments, exit status, words the output must
 # carry). A status of None is a refusal raised as SystemExit, whose message the
 # words are from.
-CASES = [
+CASES: list[tuple[str, dict[str, str | None], list[str], int | None, str]] = [
     ("every kind and field rendered", {SELECTION: "tenants: [alpha]\n", "crs/alpha/platform.yaml":
                                        FULL_CR, TERRAGRUNT: READING_LEAF}, [], 0, "wrote "),
     ("a rendering that matches", {}, ["--check"], 0, "matches the Platform CRs"),

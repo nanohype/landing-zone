@@ -61,6 +61,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import email.message
 import hashlib
 import io
 import json
@@ -513,7 +514,7 @@ def self_test(planted=None, meta: bool = True) -> int:
             failures.append(f"{name}: exit {status}, wanted {want} with {says!r}\n"
                             + "".join(f"      {line}\n" for line in output.splitlines()[-8:]))
     # A provider version locked in two files is checked once; two versions are two.
-    rel = {"a/dup": {"1.0.0": (30, {}, GH), "1.1.0": (30, {}, GH)}}
+    rel: dict = {"a/dup": {"1.0.0": (30, {}, GH), "1.1.0": (30, {}, GH)}}
     for locks, scans in (({LOCK: [("a/dup", "1.0.0")], "modules/aws/y/.terraform.lock.hcl": [("a/dup", "1.0.0")]}, 1),
                          ({LOCK: [("a/dup", "1.0.0")], "modules/aws/y/.terraform.lock.hcl": [("a/dup", "1.1.0")]}, 2)):
         status, output, world = run_case(rel, locks)
@@ -532,8 +533,9 @@ def self_test(planted=None, meta: bool = True) -> int:
             failures.append(f"arguments {args}: exit {status}, wanted {want}")
     if meta:
         # A self-test over a case it gets wrong must fail, or it proves nothing.
-        wrong = [("abandonment expected to pass", {"a/stale": {"1.0.0": (400, F1, GH)}},
-                  {LOCK: [("a/stale", "1.0.0")]}, {}, 0, "listed")]
+        wrong: list[tuple[str, dict, dict, dict, int, str]] = [
+            ("abandonment expected to pass", {"a/stale": {"1.0.0": (400, F1, GH)}},
+             {LOCK: [("a/stale", "1.0.0")]}, {}, 0, "listed")]
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             if self_test(wrong, meta=False) == 0:
@@ -562,7 +564,7 @@ def real_world_checks() -> list[str]:
             return False
 
     def http_error(code: int) -> urllib.error.HTTPError:
-        return urllib.error.HTTPError("u", code, "probe", {}, None)
+        return urllib.error.HTTPError("u", code, "probe", email.message.Message(), None)
 
     sequences = [
         ("a 500 then a body", [http_error(500), Response(b"ok")], b"ok", 2),
@@ -570,7 +572,7 @@ def real_world_checks() -> list[str]:
         ("a 404 is not retried", [http_error(404)], None, 1),
         ("a 429 is retried", [http_error(429), http_error(429), http_error(429)], None, 3),
     ]
-    for name, outcomes, want, calls in sequences:
+    for name, outcomes, want, want_calls in sequences:
         seen: list[urllib.request.Request] = []
 
         def opener(request, timeout, _outcomes=list(outcomes), _seen=seen):
@@ -585,9 +587,9 @@ def real_world_checks() -> list[str]:
                 got = world.fetch(f"{GITHUB_API}/repos/o/r/releases/tags/v1")
             except CheckError:
                 got = None
-        if got != want or len(seen) != calls:
+        if got != want or len(seen) != want_calls:
             failures.append(f"fetch, {name}: got {got!r} after {len(seen)} call(s), wanted {want!r} "
-                            f"after {calls}")
+                            f"after {want_calls}")
         elif seen and seen[0].get_header("Authorization") != "Bearer probe-token":
             failures.append(f"fetch, {name}: the GitHub API request carried no token")
 
@@ -603,7 +605,7 @@ def real_world_checks() -> list[str]:
         ("a scanner that is not installed", FileNotFoundError("probe-govulncheck"), None),
         ("a scan that runs out of time", subprocess.TimeoutExpired("probe", SCAN_TIMEOUT), None),
     ]
-    for name, outcome, want in runs:
+    for name, outcome, expected in runs:
         calls: list[list[str]] = []
 
         def runner(cmd, *args, _outcome=outcome, _calls=calls, **kwargs):
@@ -614,11 +616,11 @@ def real_world_checks() -> list[str]:
 
         with mock.patch.object(subprocess, "run", runner):
             try:
-                got = world.scan(Path("/probe/terraform-provider-x"))
+                scanned = world.scan(Path("/probe/terraform-provider-x"))
             except CheckError:
-                got = None
-        if got != want or not calls or "-db" not in calls[0]:
-            failures.append(f"scan, {name}: got {got!r}, wanted {want!r}, ran {calls}")
+                scanned = None
+        if scanned != expected or not calls or "-db" not in calls[0]:
+            failures.append(f"scan, {name}: got {scanned!r}, wanted {expected!r}, ran {calls}")
     return failures
 
 

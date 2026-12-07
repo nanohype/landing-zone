@@ -60,6 +60,10 @@ locals {
   # at apply, not whatever the pool would preview next.
   subnet_base_cidr = local.ipam_enabled ? terraform_data.ipam_cidr_pin[0].output : var.vpc_cidr
 
+  # The boundary the flow-log delivery role carries. Empty means none, which IAM
+  # must receive as null rather than as an empty string.
+  permissions_boundary = var.permissions_boundary_arn != "" ? var.permissions_boundary_arn : null
+
   tags = merge(var.tags, {
     Component = "network"
     Team      = var.team
@@ -216,8 +220,9 @@ module "vpc_flow_logs" {
 
   count = local.create_mode && var.enable_flow_logs ? 1 : 0
 
-  vpc_id         = module.vpc[0].vpc_id
-  log_group_name = "/aws/vpc-flow-logs/${var.environment}"
-  role_name      = "${var.environment}-vpc-flow-logs"
-  tags           = local.tags
+  vpc_id               = module.vpc[0].vpc_id
+  log_group_name       = "/aws/vpc-flow-logs/${var.environment}"
+  role_name            = "${var.environment}-vpc-flow-logs"
+  permissions_boundary = local.permissions_boundary
+  tags                 = local.tags
 }

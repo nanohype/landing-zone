@@ -32,3 +32,12 @@ output "connector_policy_json" {
   description = "Rendered inline IAM policy JSON for the connector role (null if no statements). Lets tests assert the kafka-cluster scoping."
   value       = module.connector_irsa.role_policy_json
 }
+
+output "permissions_boundaries" {
+  description = "The permissions boundary each of the tenant's workload identities carries, keyed by identity (null when none). Lets the component's tests check that a boundary reached every role."
+  value = {
+    worker       = module.worker_irsa.permissions_boundary
+    orchestrator = module.orchestrator_irsa.permissions_boundary
+    connector    = module.connector_irsa.permissions_boundary
+  }
+}

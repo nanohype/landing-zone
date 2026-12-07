@@ -171,3 +171,109 @@ run "audit_ledger_is_written_by_a_narrow_role_and_protected_outside_development"
     error_message = "the audit key must rotate and keep the 30-day deletion window"
   }
 }
+
+# ── permissions boundary: every tenant workload identity carries the caller's boundary ──
+#
+# None by default: an unset input reaches IAM as no boundary, never as an empty string. A
+# value that is not a policy ARN is refused at plan rather than by IAM at apply. The count
+# pins every identity the tenant creates (audit-writer and governance-api), so one that
+# stops reporting cannot pass by omission.
+run "workload_identities_carry_no_boundary_by_default" {
+  command = plan
+
+  variables {
+    tenants = {
+      t1 = {}
+    }
+  }
+
+  assert {
+    condition     = length(module.tenant["t1"].permissions_boundaries) == 2 && alltrue([for id, b in module.tenant["t1"].permissions_boundaries : b == null])
+    error_message = "with permissions_boundary_arn unset, none of the tenant's two workload identities may carry a boundary"
+  }
+}
+
+run "workload_identities_carry_the_boundary_they_are_given" {
+  command = plan
+
+  variables {
+    tenants = {
+      t1 = {}
+    }
+    permissions_boundary_arn = "arn:aws:iam::123456789012:policy/platform-boundary"
+  }
+
+  assert {
+    condition     = length(module.tenant["t1"].permissions_boundaries) == 2 && alltrue([for id, b in module.tenant["t1"].permissions_boundaries : b == "arn:aws:iam::123456789012:policy/platform-boundary"])
+    error_message = "every one of the tenant's two workload identities must carry the permissions boundary it is given"
+  }
+}
+
+run "a_boundary_that_is_not_a_policy_arn_is_refused" {
+  command = plan
+
+  variables {
+    tenants = {
+      t1 = {}
+    }
+    permissions_boundary_arn = "platform-boundary"
+  }
+
+  expect_failures = [var.permissions_boundary_arn]
+}
+
+# ── tenant roles: CloudWatch Logs held to the tenant ────────────────────────────
+#
+# Both tenant roles' CloudWatch Logs grants name only the log groups under the
+# tenant's own /<prefix>/ path. CloudWatch metrics support no resource-level
+# permissions, so the metric grant alone stays on "*".
+run "tenant_roles_write_only_their_own_log_groups" {
+  command = plan
+
+  module {
+    source = "./modules/tenant"
+  }
+
+  variables {
+    environment           = "staging"
+    region                = "us-east-1"
+    account_id            = "123456789012"
+    tenant_id             = "acme"
+    cluster_name          = "staging-platform"
+    force_destroy_buckets = false
+    tenant_config         = {}
+    tags                  = {}
+  }
+
+  assert {
+    condition = length(flatten([
+      for doc in [module.audit_writer_irsa.role_policy_json, module.governance_api_irsa.role_policy_json] : [
+        for s in jsondecode(doc).Statement : s if anytrue([for a in flatten([s.Action]) : startswith(a, "logs:")])
+      ]
+    ])) == 2
+    error_message = "the audit writer and the governance API must each hold one CloudWatch Logs statement"
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for doc in [module.audit_writer_irsa.role_policy_json, module.governance_api_irsa.role_policy_json] : [
+        for s in jsondecode(doc).Statement : toset(flatten([s.Resource])) == toset([
+          "arn:aws:logs:us-east-1:123456789012:log-group:/staging-governance-acme/*",
+          "arn:aws:logs:us-east-1:123456789012:log-group:/staging-governance-acme/*:log-stream:*",
+        ])
+        if anytrue([for a in flatten([s.Action]) : startswith(a, "logs:")])
+      ]
+    ]))
+    error_message = "a tenant role's CloudWatch Logs grant must name only the log groups under the tenant's own /<prefix>/ path, and their streams"
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for doc in [module.audit_writer_irsa.role_policy_json, module.governance_api_irsa.role_policy_json] : [
+        for s in jsondecode(doc).Statement : alltrue([for a in flatten([s.Action]) : startswith(a, "cloudwatch:")])
+        if contains(flatten([s.Resource]), "*")
+      ]
+    ]))
+    error_message = "only CloudWatch metric actions, which support no resource-level permissions, may stay on \"*\""
+  }
+}

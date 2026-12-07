@@ -1,3 +1,15 @@
+# The CloudWatch Logs a tenant's roles may write: the log groups under the
+# tenant's own /<prefix>/ path, and their streams. No governance pod writes to
+# CloudWatch Logs directly today; one that does writes there, never into another
+# tenant's groups. CloudWatch metrics support no resource-level permissions, so
+# the metric grants stay on "*".
+locals {
+  log_group_arns = [
+    "arn:aws:logs:${var.region}:${var.account_id}:log-group:/${local.prefix}/*",
+    "arn:aws:logs:${var.region}:${var.account_id}:log-group:/${local.prefix}/*:log-stream:*",
+  ]
+}
+
 module "audit_writer_irsa" {
   source = "../../../../../modules/aws/workload-identity"
 
@@ -24,8 +36,13 @@ module "audit_writer_irsa" {
     },
     {
       Effect   = "Allow"
-      Action   = ["cloudwatch:PutMetricData", "logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
+      Action   = ["cloudwatch:PutMetricData"]
       Resource = ["*"]
+    },
+    {
+      Effect   = "Allow"
+      Action   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource = local.log_group_arns
     },
     ], var.tenant_config.event_bridge_enabled ? [
     {
@@ -35,7 +52,8 @@ module "audit_writer_irsa" {
     },
   ] : [])
 
-  tags = local.tenant_tags
+  permissions_boundary = var.permissions_boundary
+  tags                 = local.tenant_tags
 }
 
 module "governance_api_irsa" {
@@ -59,10 +77,16 @@ module "governance_api_irsa" {
     },
     {
       Effect   = "Allow"
-      Action   = ["cloudwatch:GetMetricData", "logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
+      Action   = ["cloudwatch:GetMetricData"]
       Resource = ["*"]
+    },
+    {
+      Effect   = "Allow"
+      Action   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource = local.log_group_arns
     },
   ]
 
-  tags = local.tenant_tags
+  permissions_boundary = var.permissions_boundary
+  tags                 = local.tenant_tags
 }

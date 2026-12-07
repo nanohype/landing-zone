@@ -219,6 +219,27 @@ def _write(tree: Path, rel: str, text: str) -> None:
     p.write_text(text)
 
 
+def _plant_unread_tenant_field(tree: Path) -> None:
+    """A tenants field with no reader, and a comment naming it where the reader
+    should be."""
+    _edit(
+        tree,
+        "components/aws/governance/variables.tf",
+        "type = map(object({",
+        "type = map(object({\n    blind_spot_field = optional(bool, false)",
+    )
+    # The control is deliberately the harder case. A field with no mention at
+    # all is caught by any matcher; a field whose only occurrence is prose
+    # explaining its absence is caught only by one that strips comments, and
+    # prose is what actually sits there.
+    _append(
+        tree,
+        "components/aws/governance/main.tf",
+        "\n# blind_spot_field is declared but not yet wired to a resource.\n"
+        "# A tenant setting .blind_spot_field sees it accepted.\n",
+    )
+
+
 def mutations() -> list[Mutation]:
     return [
         Mutation(
@@ -431,24 +452,7 @@ def mutations() -> list[Mutation]:
             "check-tenant-schema-readers.py",
             "a tenants field has no reader, and a COMMENT mentioning it stands where the "
             "implementation should be — the shape a substring match agrees with",
-            lambda t: (
-                _edit(
-                    t,
-                    "components/aws/governance/variables.tf",
-                    "type = map(object({",
-                    "type = map(object({\n    blind_spot_field = optional(bool, false)",
-                ),
-                # The control is deliberately the harder case. A field with no
-                # mention at all is caught by any matcher; a field whose only
-                # occurrence is prose explaining its absence is caught only by one
-                # that strips comments, and prose is what actually sits there.
-                _append(
-                    t,
-                    "components/aws/governance/main.tf",
-                    "\n# blind_spot_field is declared but not yet wired to a resource.\n"
-                    "# A tenant setting .blind_spot_field sees it accepted.\n",
-                ),
-            ),
+            _plant_unread_tenant_field,
             marker='blind_spot_field',
         ),
         Mutation(
@@ -1020,7 +1024,6 @@ def main() -> int:
             # it. This is the pre-existing-marker case, and it is the one that
             # reads as a clean pass: the gate rejects, the run records success,
             # and the control never had to do anything.
-            before_texts = {}
             if m.marker:
                 already = [
                     str(f.relative_to(tree))

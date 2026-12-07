@@ -65,3 +65,12 @@ output "pod_identity_service_accounts" {
   EOT
   value       = local.chart_service_accounts
 }
+
+output "permissions_boundaries" {
+  description = "The permissions boundary each of the tenant's workload identities carries, keyed by identity (null when none, msk_client only when it exists). Lets the component's tests check that a boundary reached every role."
+  value = merge({
+    historical = module.historical_irsa.permissions_boundary
+    ingestion  = module.ingestion_irsa.permissions_boundary
+    query      = module.query_irsa.permissions_boundary
+  }, { for m in module.msk_client_irsa : "msk_client" => m.permissions_boundary })
+}
