@@ -1249,6 +1249,26 @@ jobs:
       - run: python3 scripts/check-name-lengths.py
       - run: python3 scripts/check-name-lengths.py --self-test
 
+  # A permissions boundary holds only on a role it is attached to, and a role created
+  # without one plans, applies and works, so nothing else notices it. Every component
+  # that creates a role takes its boundary from an input its caller sets or from a
+  # boundary policy it creates; this holds every role resource, every call into a
+  # module that creates roles, and every role a registry module call switches on, to
+  # one of those.
+  role-boundaries:
+    name: Every IAM Role Carries A Boundary
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: python3 scripts/check-role-boundaries.py
+      - run: python3 scripts/check-role-boundaries.py --self-test
+
   # A field a tenant can declare that no resource reads is a control an operator can set,
   # sees accepted, and believes is in force — `object_lock_enabled = true` on a production
   # audit archive reads as WORM from the schema, the leaf and the docs, and delivers
@@ -1603,6 +1623,7 @@ jobs:
         engine-version-pins,
         teardown-gates,
         name-lengths,
+        role-boundaries,
         tenant-schema-readers,
         e2e-covers-leaves,
         workflow-id-masking,
