@@ -127,6 +127,12 @@ variable "enforce_bedrock_guardrail" {
   }
 }
 
+variable "enforce_tenant_tags" {
+  description = "Hold every role the operator mints to its own Platform's resources by tag. The tenant permissions boundary denies a tenant, session or scheduler-invoke role any data-plane action on a resource whose PlatformId tag differs from the role's own, wherever AWS evaluates the resource's tags and the resource carries one; untagged shared resources are unaffected. The operator may then neither create such a role without a PlatformId tag nor change or remove its PlatformId, Tenant, Team, Persona or Component tags afterwards, while the kill switch's platform.nanohype.dev/* tags stay writable. Off by default: turn it on in an environment once the operator release that tags each Platform's EventBridge Scheduler group with its cluster-qualified PlatformId is running there, because a group tagged with the bare Platform name would refuse that Platform's own schedules."
+  type        = bool
+  default     = false
+}
+
 variable "team" {
   description = "Owning team tag"
   type        = string

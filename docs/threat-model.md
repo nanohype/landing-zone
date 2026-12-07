@@ -319,6 +319,11 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
   operator creates each agent-platform tenant's role at runtime and binds it with a
   Pod Identity association, and `agent-iam` lets it create one only under
   `/eks-agent-platform/tenants/` and with the tenant permissions boundary attached.
+  With `agent-iam`'s `enforce_tenant_tags` on, that boundary also refuses a role the
+  operator minted any data-plane action on a resource tagged with another Platform's
+  `PlatformId`, and the operator can neither mint such a role without a `PlatformId`
+  nor change its identity tags afterwards. It stays off until the operator tags each
+  Platform's EventBridge Scheduler group with the cluster-qualified value its roles carry.
   The one web-identity trust from outside a cluster is GitHub Actions CI federation.
   The `workload-identity` module renders an optional per-statement `Condition`, so
   a caller's grant can be ARN-scoped **and** tag/StringEquals-locked. The addon and
