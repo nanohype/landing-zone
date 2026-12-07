@@ -1311,6 +1311,24 @@ jobs:
           python-version: "3.12"
       - run: python3 scripts/check-tenant-schema-readers.py
 
+  # The deploy documents are the order an operator applies by hand, and nothing that
+  # runs a plan reads them. Both had put cluster-bootstrap ahead of the cluster-addons,
+  # dns and managed-monitoring leaves it reads, so following either failed
+  # cluster-bootstrap's plan on a first deploy.
+  deploy-order:
+    name: Deploy Order Follows The Leaves
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: python3 scripts/check-deploy-order.py
+      - run: python3 scripts/check-deploy-order.py --self-test
+
   # The e2e run's zero-billable assertion at teardown is the reason that script is
   # trusted, and it can only see what the run created. tenant-substrate — every
   # Aurora cluster, cache, table, bucket and queue a tenant declares — was in
@@ -1659,6 +1677,7 @@ jobs:
         backup-coverage,
         production-alert-recipients,
         named-paths,
+        deploy-order,
         network-deadlines,
         fleet-ceiling-parity,
         bash-portability,

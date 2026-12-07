@@ -156,11 +156,16 @@ cd <repo-root>
 task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=network            # ~3-5 min
 task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=cluster            # ~15-25 min
 task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=secrets            # ~2 min
-task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=cluster-bootstrap  # ~5-10 min
 task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=cluster-addons     # ~5-10 min
+task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=observability
+task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=managed-monitoring
+DNS_DOMAIN=<the environment's domain> task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=dns
+task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=cluster-bootstrap  # ~5-10 min
 ```
 
 Replace `<env>` with `development`/`staging`/`production` and account accordingly.
+
+`cluster-bootstrap` reads `cluster-addons`, `dns` and `managed-monitoring`, so all three apply before it, and in staging and production `managed-monitoring` reads `observability`. In staging and production, write the account's alert parameters before `observability` plans ([Alert recipients](operations.md#alert-recipients)). `dns` takes the domain from the shell, not the leaf, and its first apply waits on the wildcard certificate until the zone is delegated ([Domains](operations.md#domains)). The rest of an environment follows the [deployment order](operations.md#deployment-order), and `scripts/check-deploy-order.py` holds this sequence to the same dependencies.
 
 Amazon Managed Grafana authenticates through IAM Identity Center (`managed-monitoring`'s `amg_authentication_providers` defaults to `["AWS_SSO"]`), so Identity Center must be enabled for the organization, as in step 1 above, before an environment's `managed-monitoring` applies. `cluster-bootstrap` waits on `managed-monitoring` in every workload environment and on the hub. Without Identity Center the Grafana workspace fails to create, `cluster-bootstrap` cannot apply (`run --all` skips it), and the cluster gets neither Cilium nor ArgoCD.
 
@@ -202,6 +207,8 @@ Edit each `eks-gitops/addons/*/values-<env>.yaml`, replace the placeholder accou
 
 So once `managed-monitoring` is applied and External Secrets plus the `aws-secrets-manager` ClusterSecretStore are healthy, the endpoints flow automatically — there is nothing to substitute by hand, in any environment including the hub.
 
+The Grafana token needs no hand either. `managed-monitoring` creates the workspace's service account and seeds its token in `<cluster_name>-grafana-token`, the secret the catalog's ExternalSecret reads, and re-seeds it on any apply. The catalog's grafana-token-rotator CronJob replaces it weekly, inside AMG's 30-day token limit.
+
 **Smoke test** (after the agent rolls out): query `count(kube_customresource_status_phase)` in the AMG explore view and confirm it's non-zero, or check the grafana-agent pod logs for successful `prometheus.remote_write` to AMP (no 4xx/SigV4 errors).
 
 ### Verify
@@ -214,39 +221,8 @@ kubectl get pods -A | grep -vE 'Running|Completed'
 ## Optional Add-Ons
 
 ```bash
-# Amazon Managed Prometheus + Amazon Managed Grafana
-task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=managed-monitoring
-
 # Druid analytics tenant
 task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=druid
-
-# Route 53 hosted zone (if attaching ingress hostnames). The domain comes from the
-# shell, not the leaf, and the zone must be delegated while the apply waits on its
-# certificate (docs/operations.md, Domains).
-DNS_DOMAIN=<the environment's domain> task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=dns
-```
-
-After `managed-monitoring`, bootstrap the Amazon Managed Grafana service-account token into Secrets Manager (one-time):
-
-```bash
-AMG_ID=$(cd live/aws/workload-<env>/us-east-1/<env>/managed-monitoring && terragrunt output -raw grafana_workspace_id)
-
-SA=$(aws grafana create-workspace-service-account \
-  --workspace-id $AMG_ID \
-  --grafana-role ADMIN \
-  --name terraform \
-  --query serviceAccount.id --output text)
-
-TOKEN=$(aws grafana create-workspace-service-account-token \
-  --workspace-id $AMG_ID \
-  --service-account-id $SA \
-  --name token \
-  --seconds-to-live 2592000 \
-  --query serviceAccountToken.key --output text)
-
-aws secretsmanager create-secret \
-  --name eks-grafana-token \
-  --secret-string "{\"token\":\"$TOKEN\"}"
 ```
 
 ## App platform tenants
