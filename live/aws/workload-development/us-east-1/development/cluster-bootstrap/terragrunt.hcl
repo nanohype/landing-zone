@@ -9,11 +9,13 @@ include "envcommon" {
 
 # external-dns runs on this cluster (the addons-external-dns generator targets
 # every non-hub environment), so cluster-bootstrap stamps the domain-filter
-# annotation from the SSM parameter the dns component publishes. Order dns first
-# so the parameter exists by the time this leaf applies. Velero is disabled here,
-# so cluster-addons carries no ordering edge and enable_velero_backup stays off.
+# annotation from the SSM parameter the dns component publishes. The environment's
+# managed-monitoring workspaces and the Loki and Tempo buckets cluster-addons
+# creates are stamped the same way, from the parameters those two publish. Order
+# all three first so the parameters exist by the time this leaf applies. Velero is
+# disabled here, so enable_velero_backup stays off.
 dependencies {
-  paths = ["../dns"]
+  paths = ["../cluster-addons", "../dns", "../managed-monitoring"]
 }
 
 inputs = {
@@ -27,5 +29,6 @@ inputs = {
   # Loki, Tempo and the Grafana operator out from under live telemetry.
   observability_tier = "full"
 
-  enable_external_dns = true
+  enable_external_dns       = true
+  enable_managed_monitoring = true
 }

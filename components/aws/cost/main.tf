@@ -44,6 +44,10 @@ resource "aws_budgets_budget" "monthly" {
     # escape for a literal opening brace, the whole expression becomes text, and
     # the filter matches a tag value no resource carries. format() keeps them
     # apart — the verb resolves, the separator does not.
+    #
+    # The filter matches only once Environment is an active cost allocation tag,
+    # which org-cost's cost_allocation_tag_keys sets in the management account.
+    # Until then the budget sees $0 and never alerts.
     values = [format("user:Environment$%s", var.environment)]
   }
 

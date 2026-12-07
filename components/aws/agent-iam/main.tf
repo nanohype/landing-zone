@@ -102,6 +102,66 @@ locals {
 # Platform CR cannot escalate a tenant role beyond this ceiling.
 ################################################################################
 
+locals {
+  # The tags the operator sets on every role it mints, at CreateRole and never
+  # after: they say whose role it is. The kill switch's platform.nanohype.dev/*
+  # tags are not among them and stay writable.
+  tenant_identity_tag_keys = ["PlatformId", "Tenant", "Team", "Persona", "Component"]
+
+  # Every role the operator mints: tenant roles (by path and by name), the
+  # session role, and the scheduler-invoke roles.
+  operator_minted_role_arns = [
+    local.tenant_role_arn,
+    local.tenant_role_name_arn,
+    local.platform_session_role_arn,
+    "arn:${local.partition}:iam::${local.account_id}:role/*-scheduler-invoke",
+  ]
+
+  # The tenant ceiling's data-plane actions on resources AWS can evaluate
+  # aws:ResourceTag for: DynamoDB tables and indexes, SQS queues, Secrets Manager
+  # secrets, KMS keys, CloudWatch Logs groups and streams, S3 buckets and objects,
+  # EventBridge Scheduler schedules, and Bedrock application inference profiles
+  # (docs.aws.amazon.com/service-authorization/latest/reference/). Where a request
+  # carries no resource tag, the deny's Null guard keeps it from applying, so an
+  # action listed here never denies more than it can see.
+  tenant_tag_scoped_actions = [
+    "dynamodb:GetItem",
+    "dynamodb:PutItem",
+    "dynamodb:UpdateItem",
+    "dynamodb:DeleteItem",
+    "dynamodb:Query",
+    "dynamodb:BatchGetItem",
+    "dynamodb:BatchWriteItem",
+    "sqs:SendMessage",
+    "sqs:ReceiveMessage",
+    "sqs:DeleteMessage",
+    "sqs:GetQueueAttributes",
+    "sqs:GetQueueUrl",
+    "sqs:ChangeMessageVisibility",
+    "secretsmanager:GetSecretValue",
+    "secretsmanager:DescribeSecret",
+    "kms:Encrypt",
+    "kms:Decrypt",
+    "kms:GenerateDataKey",
+    "kms:DescribeKey",
+    "logs:CreateLogGroup",
+    "logs:CreateLogStream",
+    "logs:PutLogEvents",
+    "s3:GetObject",
+    "s3:PutObject",
+    "s3:DeleteObject",
+    "s3:ListBucket",
+    "scheduler:CreateSchedule",
+    "scheduler:GetSchedule",
+    "scheduler:UpdateSchedule",
+    "scheduler:DeleteSchedule",
+    "bedrock:InvokeModel",
+    "bedrock:InvokeModelWithResponseStream",
+    "bedrock:Converse",
+    "bedrock:ConverseStream",
+  ]
+}
+
 resource "aws_iam_policy" "tenant_boundary" {
   name        = "${local.role_name_prefix}-tenant-boundary"
   path        = "/eks-agent-platform/"
@@ -249,6 +309,29 @@ resource "aws_iam_policy" "tenant_boundary" {
         Condition = {
           ArnNotLike = {
             "bedrock:GuardrailIdentifier" = local.bedrock_guardrail_versions
+          }
+        }
+      },
+      ] : [], var.enforce_tenant_tags ? [
+      {
+        # With tenant tags enforced, a role the operator minted reaches no
+        # resource another Platform owns, whatever grant it carries,
+        # extraPolicyArns included. A Platform's resources carry its PlatformId
+        # (tenant-substrate stamps <cluster>-<platform> on every datastore, the
+        # value the operator stamps on the role), so a resource tagged with any
+        # other is refused. The Null guard limits the deny to resources that
+        # carry the tag: shared, untagged ones (models, the guardrail, the
+        # artifacts bucket) stay reachable through the grants that name them.
+        Sid      = "DenyOtherPlatformsResources"
+        Effect   = "Deny"
+        Action   = local.tenant_tag_scoped_actions
+        Resource = "*"
+        Condition = {
+          StringNotEquals = {
+            "aws:ResourceTag/PlatformId" = "$${aws:PrincipalTag/PlatformId}"
+          }
+          Null = {
+            "aws:ResourceTag/PlatformId" = "false"
           }
         }
       },
@@ -437,7 +520,7 @@ resource "aws_iam_role_policy" "operator" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid    = "TenantRoleRead"
         Effect = "Allow"
@@ -695,7 +778,41 @@ resource "aws_iam_role_policy" "operator" {
         ]
         Resource = "arn:${local.partition}:aps:${var.region}:${local.account_id}:workspace/*"
       },
-    ]
+      ], var.enforce_tenant_tags ? [
+      {
+        # The boundary's tag deny trusts aws:PrincipalTag/PlatformId, so the
+        # operator may not create a role it mints without one.
+        Sid      = "DenyMintedRolesWithoutPlatformId"
+        Effect   = "Deny"
+        Action   = ["iam:CreateRole"]
+        Resource = local.operator_minted_role_arns
+        Condition = {
+          Null = {
+            "aws:RequestTag/PlatformId" = "true"
+          }
+        }
+      },
+      ] : [], var.enforce_tenant_tags ? [
+      {
+        # Nor change or remove a minted role's identity tags afterwards, which
+        # would move it into another Platform. A role being created has no tags
+        # yet, so the Null guard leaves CreateRole's own tagging alone; the kill
+        # switch's platform.nanohype.dev/* tags are not identity keys and stay
+        # writable.
+        Sid      = "DenyRetaggingMintedRoleIdentity"
+        Effect   = "Deny"
+        Action   = ["iam:TagRole", "iam:UntagRole"]
+        Resource = local.operator_minted_role_arns
+        Condition = {
+          "ForAnyValue:StringEquals" = {
+            "aws:TagKeys" = local.tenant_identity_tag_keys
+          }
+          Null = {
+            "aws:ResourceTag/PlatformId" = "false"
+          }
+        }
+      },
+    ] : [])
   })
 }
 

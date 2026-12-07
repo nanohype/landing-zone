@@ -60,6 +60,24 @@ locals {
 }
 
 ################################################################################
+# Cost allocation tags
+#
+# A user-defined tag reaches Cost Explorer and the CUR only once it is activated
+# here, in the management account. AWS lists a key only after a resource carrying
+# it has billed, and the provider reads the key back after activating it, so a key
+# that has not billed yet fails the apply. A key belongs in
+# cost_allocation_tag_keys once it has billed, not before. Removing one
+# deactivates it.
+################################################################################
+
+resource "aws_ce_cost_allocation_tag" "this" {
+  for_each = toset(var.cost_allocation_tag_keys)
+
+  tag_key = each.value
+  status  = "Active"
+}
+
+################################################################################
 # Cost Categories
 ################################################################################
 

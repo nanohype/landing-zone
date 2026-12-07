@@ -55,8 +55,10 @@ known_id_reads = [
 # None: every id these workflows read is a secret on its job's environment.
 
 [vars_allowed]
-# None: a job that can hold AWS credentials reads no variable except in the
+# A job that can hold AWS credentials reads no other variable except in the
 # guard form.
+DNS_DOMAIN = "An environment's public domain, which the dns and private-dns leaves read when deploy.yml, destroy.yml and ci.yml's plan job plan them. It names a DNS zone, never an account, a role or the state bucket, and Certificate Transparency publishes it once ACM issues the zone's certificate."
+DRIFT_DNS_DOMAINS = "The drift environment's map from environment name to that environment's DNS_DOMAIN, read by drift.yml's detect-drift job. It holds domain names only, as DNS_DOMAIN does."
 
 # --- self-test cases -----------------------------------------------------------
 #

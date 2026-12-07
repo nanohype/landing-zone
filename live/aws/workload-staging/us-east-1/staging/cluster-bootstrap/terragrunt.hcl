@@ -9,10 +9,12 @@ include "envcommon" {
 
 # Velero (staging/production only) and external-dns (every non-hub environment)
 # both run on this cluster, so cluster-bootstrap stamps their bucket/domain
-# annotations from the SSM parameters cluster-addons and dns publish. Order both
-# before this leaf so those parameters exist by the time it applies.
+# annotations from the SSM parameters cluster-addons and dns publish. The
+# environment's managed-monitoring workspaces and the Loki and Tempo buckets
+# cluster-addons creates are stamped the same way. Order all three before this
+# leaf so those parameters exist by the time it applies.
 dependencies {
-  paths = ["../cluster-addons", "../dns"]
+  paths = ["../cluster-addons", "../dns", "../managed-monitoring"]
 }
 
 inputs = {
@@ -26,6 +28,7 @@ inputs = {
   # Loki, Tempo and the Grafana operator out from under live telemetry.
   observability_tier = "full"
 
-  enable_velero_backup = true
-  enable_external_dns  = true
+  enable_velero_backup      = true
+  enable_external_dns       = true
+  enable_managed_monitoring = true
 }

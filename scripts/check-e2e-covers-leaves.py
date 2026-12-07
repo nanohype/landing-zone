@@ -86,8 +86,10 @@ EXEMPT: dict[str, str] = {
     "would leave the pulling repos' CI with a role variable naming a role that no longer exists.",
     "service-quotas": "Quota increase requests are account-scoped, asynchronous, and not "
     "reversible by a destroy.",
-    "managed-monitoring": "Hub-side Amazon Managed Grafana. Runs on the fleet hub, not in a "
-    "workload environment.",
+    "managed-monitoring": "The environment's AMP and Amazon Managed Grafana workspaces. The run's "
+    "path, operator install to tenant deploy, reads neither, and the Grafana workspace signs in "
+    "through IAM Identity Center, which an e2e account need not have. e2e.sh turns off the "
+    "cluster-bootstrap annotations that read its parameters (TF_VAR_enable_managed_monitoring).",
 }
 
 APPLY_RE = re.compile(r'tg\s+([a-z0-9-]+)\s+apply')
