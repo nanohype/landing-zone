@@ -77,7 +77,10 @@ ENVCOMMON = re.compile(r"_envcommon/aws/([\w-]+)\.hcl")
 ASSIGNMENT = re.compile(r"\b(config_path|paths)\s*=\s*")
 ENTRY = re.compile(r"^(\d+)\.\s+([a-z0-9][a-z0-9-]*)(?:\s+\((.*)\))?\s*$")
 # A value before the command may be a <placeholder> or a quoted string with spaces in it.
-APPLY = re.compile(r"^\s*(?:[A-Z][A-Z0-9_]*=(?:<[^>\n]*>|\"[^\"\n]*\"|'[^'\n]*'|\S+)\s+)*"
+# Each kind of value starts with its own character, so a line splits into assignments in
+# one way only: were a bare value allowed to start with a quote, `A="" A="" ...` could
+# split exponentially many ways before failing.
+APPLY = re.compile(r"^\s*(?:[A-Za-z_][A-Za-z0-9_]*=(?:<[^>\n]*>|\"[^\"\n]*\"|'[^'\n]*'|[^\s<\"'][^\s]*)\s+)*"
                    r"task apply\b.*\bCOMPONENT=([a-z0-9][a-z0-9-]*)")
 
 
@@ -400,7 +403,9 @@ APPLIES = ("network", "cluster", "addons", "dns", "bootstrap")
 def guide_doc(*components: str) -> str:
     rows = [f"task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT={c}"
             for c in components]
-    rows = [("DNS_DOMAIN=<the environment's domain> " + r) if r.endswith("=dns") else r for r in rows]
+    prefixes = {"dns": "DNS_DOMAIN=<the environment's domain> ", "cluster": 'TF_VAR_note="a b" ',
+                "addons": "TF_VAR_other='c d' "}
+    rows = [prefixes.get(r.rsplit("=", 1)[1], "") + r for r in rows]
     return ("# First deploy\n\nRun `task apply ... COMPONENT=bootstrap` last.\n\n```bash\n"
             + "\n".join(rows) + "\n```\n")
 
@@ -548,6 +553,9 @@ CASES: list[Case] = [
      {}, (1, 1, 1), 1, "applies bootstrap, and never dns"),
     ("the guide applies a component no leaf deploys", tree(guide=guide_doc(*APPLIES, "ghost")), {},
      (1, 1, 1), 1, "applies ghost, which no workload leaf deploys"),
+    ("a long run of assignments that applies nothing",
+     tree(guide=guide_doc(*APPLIES) + "\n```bash\n" + 'A="" ' * 40 + "echo done\n```\n"), {}, (1, 1, 1), 0,
+     "docs/first-deploy-aws.md's 5 apply(s)"),
     ("too few entries, leaves or applies", tree(), {}, (99, 1, 1), 1, "refuses to report a pass"),
     ("an unreadable order document", {**tree(), ORDER_DOC: b"\xff\xfe"}, {}, (1, 1, 1), 1,
      "docs/operations.md: unreadable (UnicodeDecodeError)"),
