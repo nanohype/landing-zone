@@ -252,6 +252,27 @@ variable "enable_flow_logs" {
   }
 }
 
+variable "permissions_boundary_arn" {
+  description = "Permissions-boundary ARN attached to every IAM role this component creates: the flow-log delivery role, in create mode with enable_flow_logs. Empty (default) = no boundary."
+  type        = string
+  default     = ""
+
+  # IAM refuses a boundary that is not a policy ARN only when the role is
+  # created, after a plan that showed nothing wrong.
+  validation {
+    condition     = var.permissions_boundary_arn == "" || can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:policy/.+$", var.permissions_boundary_arn))
+    error_message = "permissions_boundary_arn must be empty or an IAM policy ARN: arn:<partition>:iam::<account-id>:policy/<path><name>."
+  }
+
+  # Adopt mode creates no role, so a boundary set there would attach to nothing and
+  # report nothing: the silent no-op network_mode's contract says this component never
+  # permits. Unlike the endpoint levers, empty is an unset state, so the guard can exist.
+  validation {
+    condition     = var.network_mode != "adopt" || var.permissions_boundary_arn == ""
+    error_message = "permissions_boundary_arn is a create-mode input and does not apply when network_mode = adopt — adopt mode creates no role. Leave it empty."
+  }
+}
+
 variable "enable_s3_gateway_endpoint" {
   description = "Create the S3 gateway endpoint (create mode). Free — no hourly or data-processing charge — and keeps S3/ECR-layer traffic in-VPC, so it is worth keeping on even for a minimal-footprint VPC. Default on. Inert in adopt mode (the owner runs endpoints)."
   type        = bool

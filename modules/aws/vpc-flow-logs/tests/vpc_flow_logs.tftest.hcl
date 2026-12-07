@@ -101,3 +101,38 @@ run "captures_all_traffic_by_default" {
     error_message = "the flow log must attach to the VPC the module was given"
   }
 }
+
+# The delivery role carries the caller's permissions boundary, and none by default.
+# The output reports what the role carries, so a caller's tests can check that the
+# boundary reached the role rather than only the value passed in.
+run "delivery_role_carries_no_boundary_by_default" {
+  command = plan
+
+  assert {
+    condition     = aws_iam_role.this.permissions_boundary == null
+    error_message = "with no permissions_boundary, the delivery role must carry none"
+  }
+
+  assert {
+    condition     = output.permissions_boundary == null
+    error_message = "the permissions_boundary output must report no boundary when the role carries none"
+  }
+}
+
+run "delivery_role_carries_the_boundary_it_is_given" {
+  command = plan
+
+  variables {
+    permissions_boundary = "arn:aws:iam::123456789012:policy/platform-boundary"
+  }
+
+  assert {
+    condition     = aws_iam_role.this.permissions_boundary == "arn:aws:iam::123456789012:policy/platform-boundary"
+    error_message = "the delivery role must carry the permissions boundary it is given"
+  }
+
+  assert {
+    condition     = output.permissions_boundary == "arn:aws:iam::123456789012:policy/platform-boundary"
+    error_message = "the permissions_boundary output must report the boundary the delivery role carries"
+  }
+}

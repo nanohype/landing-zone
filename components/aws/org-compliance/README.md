@@ -20,6 +20,7 @@
 | enable\_log\_insights | Enable CloudTrail CloudWatch Logs delivery for Log Insights | `bool` | `true` | no |
 | enable\_org\_trail | Enable organization-wide trail (requires AWS Organizations) | `bool` | `true` | no |
 | organization\_managed\_rules | AWS Config organization managed rules — a managed rule deployed from this management (or<br/>delegated-admin) account across every member account, so a check evaluates resources in<br/>the workload accounts, not just here. Regular config\_rules above run only in this account;<br/>an org-managed rule is how a cross-account posture check (e.g. backup coverage of resources<br/>that live in workload accounts) is enforced org-wide. resource\_types\_scope narrows which<br/>resource types the rule evaluates; excluded\_accounts opts specific accounts out. | <pre>map(object({<br/>    rule_identifier      = string<br/>    description          = optional(string, "")<br/>    input_parameters     = optional(map(string), {})<br/>    resource_types_scope = optional(list(string), [])<br/>    excluded_accounts    = optional(list(string), [])<br/>  }))</pre> | `{}` | no |
+| permissions\_boundary\_arn | Permissions-boundary ARN attached to every IAM role this component creates: the Config recorder and aggregator roles, and CloudTrail's CloudWatch Logs delivery role. Empty (default) = no boundary. | `string` | `""` | no |
 | tags | Additional tags | `map(string)` | `{}` | no |
 
 ### Outputs

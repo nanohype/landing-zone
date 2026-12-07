@@ -23,6 +23,11 @@ output "iam_role_name" {
   value       = aws_iam_role.this.name
 }
 
+output "permissions_boundary" {
+  description = "The permissions boundary ARN the delivery role carries (null when none). Lets callers and tests check that a boundary reached the role."
+  value       = aws_iam_role.this.permissions_boundary
+}
+
 output "traffic_type" {
   description = "Traffic type captured by the flow log."
   value       = aws_flow_log.this.traffic_type

@@ -126,16 +126,22 @@ tasks:
         echo "All $found gate(s) and $tests self-test(s) passed."
 
   check:
-    desc: The full pre-push sequence — formatting, the component READMEs' generated blocks, validation, lint, unit tests, every gate, the gates' coverage floor, and the credential-less render of every leaf
+    desc: The full pre-push sequence — formatting, the component READMEs' generated blocks, validation, lint, the id-masking scripts' type check, unit tests, every gate, the gates' coverage floor, and the credential-less render of every leaf
     cmds:
       - task: fmt:check
       - task: docs:check
       - task: validate
       - task: lint
+      - task: typecheck
       - task: test
       - task: gates
       - task: coverage
       - task: evaluate
+
+  typecheck:
+    desc: Type-check the Python nanohype/eks-gitops vendors from scripts/, the files mypy.ini names (needs mypy and types-PyYAML, at the versions ci.yml installs)
+    cmds:
+      - mypy
 
   coverage:
     desc: Run every gate and self-test under coverage.py and hold each Python script under scripts/ to its floor (needs coverage.py)
