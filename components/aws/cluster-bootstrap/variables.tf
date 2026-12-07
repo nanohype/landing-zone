@@ -105,9 +105,10 @@ variable "cilium_version" {
   # `environment In [hub]`, so nothing reconciles the hub's CNI after creation
   # and this default is the only version it will ever run.
   #
-  # Both sides sit at 1.19.6. Crossing to 1.20 is a separate decision and has
-  # to move both pins in one step; raising only the ApplicationSet would make a
-  # fresh cluster jump 1.19.6 -> 1.20.0 from an install this resource
+  # Both sides sit at 1.19.11, the newest 1.19 patch and so the one Cilium's
+  # upgrade to 1.20 starts from. Crossing to 1.20 is a separate decision and
+  # has to move both pins in one step; raising only the ApplicationSet would
+  # make a fresh cluster jump 1.19.11 -> 1.20 from an install this resource
   # performed, which is the skew this comment exists to prevent.
   #
   # Renovate watches the pin through the `# helm-chart` marker on its default,
@@ -116,7 +117,7 @@ variable "cilium_version" {
   # than raised here alone.
   description = "Cilium Helm chart version. Keep equal to eks-gitops addons-networking."
   type        = string
-  default     = "1.19.6" # helm-chart cilium https://helm.cilium.io/
+  default     = "1.19.11" # helm-chart cilium https://helm.cilium.io/
 }
 
 variable "cilium_operator_replicas" {
