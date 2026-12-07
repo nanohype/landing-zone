@@ -104,7 +104,8 @@ run "budget_cost_filter_resolves_the_environment" {
 }
 
 # The alert email parameter is a recipient of every budget notification and of the
-# anomaly subscription, so a leaf needs no address of its own.
+# anomaly subscription, so a leaf needs no address of its own. The checks on the
+# parameter itself are modules/aws/alert-recipients' tests.
 run "alert_email_parameter_reaches_every_budget_and_anomaly_alert" {
   command = plan
 
@@ -114,7 +115,7 @@ run "alert_email_parameter_reaches_every_budget_and_anomaly_alert" {
   }
 
   override_data {
-    target = data.aws_ssm_parameter.alert_email[0]
+    target = module.alert_recipients.data.aws_ssm_parameter.alert_email[0]
     values = {
       type  = "String"
       value = "on-call@example.com"
@@ -138,6 +139,14 @@ run "alert_email_parameter_reaches_every_budget_and_anomaly_alert" {
       ])
     )
     error_message = "the anomaly subscription must email the address the parameter holds"
+  }
+
+  assert {
+    condition = (
+      length(module.alert_recipients.emailed_topic_arns) == 1
+      && module.alert_recipients.emailed_topic_arns["cost_alerts"] == aws_sns_topic.cost_alerts.arn
+    )
+    error_message = "the cost-alerts topic must email the address the parameter holds"
   }
 }
 
@@ -165,38 +174,12 @@ run "anomaly_detection_without_a_recipient_is_refused" {
   expect_failures = [var.enable_anomaly_detection]
 }
 
-run "alert_email_parameter_refuses_a_value_that_is_not_an_address" {
+run "alert_email_parameter_must_be_a_parameter_name" {
   command = plan
 
   variables {
-    alert_email_parameter = "/eks-agent-platform/production/alerts/email"
+    alert_email_parameter = "on-call@example.com"
   }
 
-  override_data {
-    target = data.aws_ssm_parameter.alert_email[0]
-    values = {
-      type  = "String"
-      value = "on-call"
-    }
-  }
-
-  expect_failures = [data.aws_ssm_parameter.alert_email]
-}
-
-run "alert_email_parameter_refuses_a_securestring" {
-  command = plan
-
-  variables {
-    alert_email_parameter = "/eks-agent-platform/production/alerts/email"
-  }
-
-  override_data {
-    target = data.aws_ssm_parameter.alert_email[0]
-    values = {
-      type  = "SecureString"
-      value = "on-call@example.com"
-    }
-  }
-
-  expect_failures = [data.aws_ssm_parameter.alert_email]
+  expect_failures = [var.alert_email_parameter]
 }

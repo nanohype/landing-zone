@@ -201,6 +201,19 @@ resource "aws_sns_topic_subscription" "break_glass_email" {
   endpoint  = each.value
 }
 
+# The account's recipients, from the parameters this account holds
+# (docs/operations.md, Alert recipients). Assuming the break-glass role pages the
+# on-call and emails the alert address: it is the one alert that has to reach a
+# person at once.
+module "alert_recipients" {
+  source = "../../../modules/aws/alert-recipients"
+
+  paging_endpoint_parameter = var.paging_endpoint_parameter
+  alert_email_parameter     = var.alert_email_parameter
+  paged_topic_arns          = { break_glass = aws_sns_topic.break_glass.arn }
+  emailed_topic_arns        = { break_glass = aws_sns_topic.break_glass.arn }
+}
+
 # Break-glass detection is the EventBridge rule below, not a CloudWatch alarm.
 # Nothing in this org writes Custom/Security/BreakGlassAssumeRole — no
 # PutMetricData caller, no metric filter, no EMF emitter — so an alarm on it

@@ -243,6 +243,15 @@ resource "aws_sns_topic_subscription" "backup_email" {
   endpoint  = each.value
 }
 
+# The account's alert email, from the parameter this account holds
+# (docs/operations.md, Alert recipients).
+module "alert_recipients" {
+  source = "../../../modules/aws/alert-recipients"
+
+  alert_email_parameter = var.alert_email_parameter
+  emailed_topic_arns    = { backup = aws_sns_topic.backup_notifications.arn }
+}
+
 resource "aws_backup_vault_notifications" "this" {
   backup_vault_name   = aws_backup_vault.this.name
   sns_topic_arn       = aws_sns_topic.backup_notifications.arn

@@ -339,3 +339,66 @@ run "rejects_the_unprovisioned_management_account_placeholder" {
 
   expect_failures = [var.trusted_account_ids]
 }
+
+# The account's recipients reach this component's alert topic. How a subscription
+# is made, and the checks on the parameters, are modules/aws/alert-recipients'
+# tests.
+run "the_alert_recipients_subscribe_the_break_glass_topic" {
+  command = plan
+
+  variables {
+    paging_endpoint_parameter = "/eks-agent-platform/production/alerts/pager_url"
+    alert_email_parameter     = "/eks-agent-platform/production/alerts/email"
+  }
+
+  override_data {
+    target = module.alert_recipients.data.aws_ssm_parameter.paging_endpoint[0]
+    values = {
+      type  = "String"
+      value = "https://events.example.com/integration/abc123/enqueue"
+    }
+  }
+
+  override_data {
+    target = module.alert_recipients.data.aws_ssm_parameter.alert_email[0]
+    values = {
+      type  = "String"
+      value = "on-call@example.com"
+    }
+  }
+
+  assert {
+    condition = (
+      length(module.alert_recipients.emailed_topic_arns) == 1
+      && module.alert_recipients.emailed_topic_arns["break_glass"] == aws_sns_topic.break_glass.arn
+    )
+    error_message = "the alert email must subscribe the break_glass topic"
+  }
+
+  assert {
+    condition = (
+      length(module.alert_recipients.paged_topic_arns) == 1
+      && module.alert_recipients.paged_topic_arns["break_glass"] == aws_sns_topic.break_glass.arn
+    )
+    error_message = "the paging URL must subscribe the break_glass topic"
+  }
+}
+
+run "no_alert_parameter_subscribes_nothing" {
+  command = plan
+
+  assert {
+    condition     = length(module.alert_recipients.emailed_topic_arns) == 0 && length(module.alert_recipients.paged_topic_arns) == 0
+    error_message = "with no alert parameter named, nothing may be subscribed"
+  }
+}
+
+run "alert_email_parameter_must_be_a_parameter_name" {
+  command = plan
+
+  variables {
+    alert_email_parameter = "on-call@example.com"
+  }
+
+  expect_failures = [var.alert_email_parameter]
+}

@@ -151,6 +151,16 @@ resource "aws_sns_topic_subscription" "quota_email" {
   endpoint  = each.value
 }
 
+# The account's alert email, from the parameter this account holds
+# (docs/operations.md, Alert recipients). A quota near its limit is a ticket, not
+# a page.
+module "alert_recipients" {
+  source = "../../../modules/aws/alert-recipients"
+
+  alert_email_parameter = var.alert_email_parameter
+  emailed_topic_arns    = { quota_alerts = aws_sns_topic.quota_alerts.arn }
+}
+
 ################################################################################
 # CloudWatch Alarms for Quota Utilization
 ################################################################################
