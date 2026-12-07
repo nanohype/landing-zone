@@ -36,6 +36,8 @@ module "tenant" {
   datastores            = each.value.datastores
   vpc_id                = var.vpc_id
   private_subnets       = var.private_subnet_ids
+  availability_zones    = sort(distinct(var.private_subnet_azs))
+  relational_readers    = var.relational_readers
   node_sg_id            = var.node_sg_id
   backup_policy         = var.backup_policy
   force_destroy_buckets = var.force_destroy_buckets

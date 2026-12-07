@@ -24,6 +24,27 @@ variable "private_subnet_ids" {
   type        = list(string)
 }
 
+variable "private_subnet_azs" {
+  description = "The Availability Zone of each private subnet, in private_subnet_ids order: network's private_subnet_azs output. A relational datastore's Aurora instances are spread across these zones."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.private_subnet_azs) == length(var.private_subnet_ids) && length(var.private_subnet_azs) > 0
+    error_message = "private_subnet_azs must name one zone for each subnet in private_subnet_ids."
+  }
+}
+
+variable "relational_readers" {
+  description = "Aurora replicas each relational datastore runs beside its first instance, where its Platform CR sets no readers of its own. A Platform CR carries no environment, so this is how production runs a reader the same CR does not run in development: a reader cuts a failover from the minutes Aurora takes to replace an instance to about half a minute. 0 to 15."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.relational_readers >= 0 && var.relational_readers <= 15 && floor(var.relational_readers) == var.relational_readers
+    error_message = "relational_readers must be a whole number from 0 to 15: Aurora takes up to 15 replicas."
+  }
+}
+
 variable "node_sg_id" {
   description = "EKS node security group ID — the source of every packet a pod sends out of the cluster, and therefore the only thing a datastore's ingress rule can usefully allow."
   type        = string
@@ -81,6 +102,10 @@ variable "tenants" {
         max_acu               = optional(number, 8)
         backup_retention_days = optional(number, 7)
         deletion_protection   = optional(bool, true)
+        # Aurora replicas beside the first instance, 0 to 15. Unset takes the
+        # environment's relational_readers, so the same Platform CR runs a reader in
+        # production and none in development; set, it holds everywhere.
+        readers = optional(number)
       }), {})
       key_value = optional(object({
         partition_key          = object({ name = string, type = string })
@@ -258,15 +283,30 @@ variable "tenants" {
     error_message = "a queue datastore name is too long: '<env>-<tenant>-<datastore>-dlq.fifo' must fit SQS's 80-char name limit."
   }
 
-  # Aurora instance identifier budget: the module names the instance
-  # "<env>-<tenant>-<datastore>-one" and RDS caps identifiers at 63.
+  # Aurora instance identifier budget: the module names the instances
+  # "<env>-<tenant>-<datastore>-one" and, per reader, "...-reader-<n>", and RDS caps
+  # identifiers at 63. The longest is the last reader's.
   validation {
     condition = alltrue(flatten([
       for tk, tv in var.tenants : [
-        for d in tv.datastores : length("${var.environment}-${tk}-${d.name}-one") <= 63 if d.kind == "relational"
+        for d in tv.datastores : length(
+          "${var.environment}-${tk}-${d.name}-${coalesce(d.relational.readers, var.relational_readers) > 0 ? "reader-${coalesce(d.relational.readers, var.relational_readers)}" : "one"}"
+        ) <= 63 if d.kind == "relational"
       ]
     ]))
-    error_message = "a relational datastore name is too long: '<env>-<tenant>-<datastore>-one' (the Aurora instance identifier) must fit RDS's 63-char limit."
+    error_message = "a relational datastore name is too long: '<env>-<tenant>-<datastore>-one', or '...-reader-<n>' for its last reader (the Aurora instance identifiers), must fit RDS's 63-char limit."
+  }
+
+  # Aurora takes up to 15 replicas, and a count is whole.
+  validation {
+    condition = alltrue(flatten([
+      for tk, tv in var.tenants : [
+        for d in tv.datastores : d.relational.readers == null || (
+          d.relational.readers >= 0 && d.relational.readers <= 15 && floor(d.relational.readers) == d.relational.readers
+        ) if d.kind == "relational"
+      ]
+    ]))
+    error_message = "a relational datastore's readers must be a whole number from 0 to 15: Aurora takes up to 15 replicas."
   }
 
   # MSK Serverless cluster name budget: "<env>-<tenant>-<datastore>" <= 64.

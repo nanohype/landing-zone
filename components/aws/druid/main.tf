@@ -23,6 +23,7 @@ module "tenant" {
   tenant_config         = each.value
   vpc_id                = var.network.vpc_id
   private_subnets       = var.network.private_subnet_ids
+  availability_zones    = sort(distinct(var.network.private_subnet_azs))
   node_sg_id            = var.node_sg_id
   cluster_name          = var.cluster_name
   force_destroy_buckets = var.force_destroy_buckets

@@ -28,6 +28,7 @@ variable "tenant_config" {
     rds_min_acu         = number
     rds_max_acu         = number
     rds_backup_days     = number
+    rds_readers         = number
     msk_enabled         = bool
     deletion_protection = bool
     index_logs_expiry   = number
@@ -42,6 +43,11 @@ variable "vpc_id" {
 
 variable "private_subnets" {
   description = "Private subnet IDs"
+  type        = list(string)
+}
+
+variable "availability_zones" {
+  description = "The private subnets' distinct zones, sorted: the zones the metadata store's Aurora instances are spread across."
   type        = list(string)
 }
 

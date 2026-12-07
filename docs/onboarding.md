@@ -85,6 +85,7 @@ Shared sub-modules used across components:
 - **`aws/workload-identity/`** -- EKS Pod Identity role factory. Creates an IAM role trusted by `pods.eks.amazonaws.com` (no OIDC provider) and binds it to a specific Kubernetes namespace and service account through an EKS Pod Identity association.
 - **`aws/eks-vpc-endpoints/`** -- the private interface-endpoint set both create-mode `network` and `shared-network` build, so a cluster with no public egress can still reach the AWS APIs it needs.
 - **`aws/vpc-flow-logs/`** -- the flow-log destination and its delivery role, attached by whichever component owns the VPC.
+- **`aws/aurora-instances/`** -- the zone each of an Aurora cluster's instances sits in, for `druid` and `tenant-substrate`. A reader goes to the zone the cluster's other instances occupy least, so it survives the loss of the writer's zone. An instance the cluster already runs keeps the zone it is in, read from AWS at plan: a changed zone forces a replacement, which AWS refuses under the same name.
 
 ### Key Files
 

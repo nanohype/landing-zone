@@ -309,3 +309,66 @@ run "a_boundary_that_is_not_a_policy_arn_is_refused" {
 
   expect_failures = [var.permissions_boundary_arn]
 }
+
+# ── the metadata store's Aurora readers ──
+#
+# rds_readers adds Aurora replicas beside the metadata store's first instance,
+# each in a zone the others are not in, so a failover promotes one in about half
+# a minute instead of waiting for Aurora to replace the instance.
+# modules/aws/aurora-instances' own suite holds the placement rules; these runs
+# hold the wiring into it.
+
+run "the_metadata_store_runs_one_instance_by_default" {
+  command = plan
+
+  assert {
+    condition     = module.tenant["t1"].aurora_instances == { one = tostring(null) }
+    error_message = "With no readers asked for, the metadata store must run the one instance it always has, its zone left to AWS."
+  }
+}
+
+run "rds_readers_puts_each_reader_away_from_the_writer" {
+  command = plan
+
+  variables {
+    # Listed out of zone order: the placement takes the zones sorted.
+    network = {
+      vpc_id             = "vpc-0123456789abcdef0"
+      ownership_mode     = "create"
+      private_subnet_ids = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+      private_subnet_azs = ["us-east-1b", "us-east-1a"]
+    }
+    tenants = {
+      t1 = { rds_readers = 1 }
+    }
+  }
+
+  assert {
+    condition     = module.tenant["t1"].aurora_instances == { one = "us-east-1a", "reader-1" = "us-east-1b" }
+    error_message = "One reader must sit in the zone its writer is not in, got ${jsonencode(module.tenant["t1"].aurora_instances)}."
+  }
+}
+
+run "rejects_more_than_fifteen_rds_readers" {
+  command = plan
+
+  variables {
+    tenants = {
+      t1 = { rds_readers = 16 }
+    }
+  }
+
+  expect_failures = [var.tenants]
+}
+
+run "rejects_a_fractional_rds_reader_count" {
+  command = plan
+
+  variables {
+    tenants = {
+      t1 = { rds_readers = 1.5 }
+    }
+  }
+
+  expect_failures = [var.tenants]
+}

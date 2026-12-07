@@ -89,6 +89,7 @@ FIELD_MAP: dict[str, dict[str, str]] = {
         "maxACU": "max_acu",
         "backupRetentionDays": "backup_retention_days",
         "deletionProtection": "deletion_protection",
+        "readers": "readers",
     },
     "keyValue": {
         "partitionKey": "partition_key",
@@ -342,7 +343,7 @@ spec:
     - name: db
       kind: relational
       deletionPolicy: Retain
-      relational: {engineVersion: "16.4", minACU: 0.5, maxACU: 4, backupRetentionDays: 7, deletionProtection: true}
+      relational: {engineVersion: "16.4", minACU: 0.5, maxACU: 4, backupRetentionDays: 7, deletionProtection: true, readers: 1}
     - name: table
       kind: keyValue
       keyValue:
@@ -373,7 +374,7 @@ spec:
 FULL_RENDERED = {"alpha": {"datastores": [
     {"name": "db", "kind": "relational", "deletion_policy": "Retain",
      "relational": {"engine_version": "16.4", "min_acu": 0.5, "max_acu": 4,
-                    "backup_retention_days": 7, "deletion_protection": True}},
+                    "backup_retention_days": 7, "deletion_protection": True, "readers": 1}},
     {"name": "table", "kind": "keyValue",
      "key_value": {"partition_key": {"name": "pk", "type": "S"},
                    "sort_key": {"name": "sk", "type": "N"}, "billing_mode": "PAY_PER_REQUEST",

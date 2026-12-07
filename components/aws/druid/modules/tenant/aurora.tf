@@ -37,6 +37,16 @@ resource "aws_db_subnet_group" "this" {
   })
 }
 
+# Where the metadata store's Aurora instances sit. The cluster identifier is the
+# one rds-aurora takes as `name` below.
+module "aurora_instances" {
+  source = "../../../../../modules/aws/aurora-instances"
+
+  cluster_identifier = "${local.prefix}-aurora"
+  availability_zones = var.availability_zones
+  readers            = var.tenant_config.rds_readers
+}
+
 module "aurora" {
   source  = "terraform-aws-modules/rds-aurora/aws"
   version = "~> 10.0"
@@ -79,9 +89,12 @@ module "aurora" {
   }
 
   cluster_instance_class = "db.serverless"
-  instances = {
-    one = {}
-  }
+  # The first instance, then one reader per replica asked for, each in a zone
+  # the others do not hold, so a reader survives the loss of the writer's host or
+  # zone and a failover promotes it in about half a minute instead of waiting for
+  # Aurora to replace the instance. A failover can promote a reader; the names
+  # record each instance's role at creation.
+  instances = module.aurora_instances.instances
 
   backup_retention_period = var.tenant_config.rds_backup_days
 

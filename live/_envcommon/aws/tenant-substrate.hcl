@@ -7,6 +7,7 @@ dependency "network" {
   mock_outputs = {
     vpc_id             = "vpc-mock"
     private_subnet_ids = ["subnet-1", "subnet-2", "subnet-3"]
+    private_subnet_azs = ["us-east-1a", "us-east-1b", "us-east-1c"]
   }
   mock_outputs_allowed_terraform_commands = get_env("MOCK_OUTPUTS_IN_PLAN", "true") == "true" ? ["init", "validate", "plan", "destroy"] : ["init", "validate", "destroy"]
   mock_outputs_merge_strategy_with_state  = "shallow"
@@ -26,6 +27,7 @@ dependency "cluster" {
 inputs = {
   vpc_id             = dependency.network.outputs.vpc_id
   private_subnet_ids = dependency.network.outputs.private_subnet_ids
+  private_subnet_azs = dependency.network.outputs.private_subnet_azs
   cluster_sg_id      = dependency.cluster.outputs.cluster_security_group_id
   # The NODE security group, not the cluster one. Pods egress through the node's
   # ENI, so the node SG is the source address a datastore's ingress rule sees. The

@@ -11,6 +11,18 @@ resource "aws_db_subnet_group" "relational" {
   tags = merge(local.tenant_tags, { Name = "${local.prefix}-${each.key}" })
 }
 
+# Where each relational datastore's Aurora instances sit. A datastore's readers
+# are its own `readers`, or the environment's relational_readers where it sets
+# none. The cluster identifier is the one rds-aurora takes as `name` below.
+module "relational_instances" {
+  source   = "../../../../../modules/aws/aurora-instances"
+  for_each = local.relational_stores
+
+  cluster_identifier = "${local.prefix}-${each.key}"
+  availability_zones = var.availability_zones
+  readers            = coalesce(each.value.relational.readers, var.relational_readers)
+}
+
 module "relational" {
   source   = "terraform-aws-modules/rds-aurora/aws"
   version  = "~> 10.0"
@@ -58,9 +70,12 @@ module "relational" {
   }
 
   cluster_instance_class = "db.serverless"
-  instances = {
-    one = {}
-  }
+  # The first instance, then one reader per replica asked for, each in a zone
+  # the others do not hold, so a reader survives the loss of the writer's host or
+  # zone and a failover promotes it in about half a minute instead of waiting for
+  # Aurora to replace the instance. A failover can promote a reader; the names
+  # record each instance's role at creation.
+  instances = module.relational_instances[each.key].instances
 
   backup_retention_period = each.value.relational.backup_retention_days
 

@@ -1,0 +1,65 @@
+# The instances an Aurora cluster runs, for the rds-aurora module's `instances`
+# input: its first instance, "one", and one reader per replica asked for,
+# "reader-1" onwards.
+#
+# A reader is a failover target for the loss of the writer's zone only if it is
+# in another zone, and AWS puts an instance created with no zone in a random one,
+# which can be the writer's. So where a cluster runs readers, every instance is
+# given its zone. An instance's zone is also fixed for its life: changing it
+# forces a replacement, which rds-aurora makes create-before-destroy under the
+# same identifier, and AWS refuses a second instance of that name. So an instance
+# the cluster already runs keeps the zone it is in, as read from AWS at plan, and
+# only a new instance is placed: in the zone the cluster's instances occupy least,
+# taking the zones in order where they are equally occupied.
+
+locals {
+  keys = concat(["one"], [for i in range(var.readers) : "reader-${i + 1}"])
+
+  # RDS stores identifiers in lowercase, whatever case they were created with.
+  instance_prefix = lower("${var.cluster_identifier}-")
+}
+
+# Read only where the cluster runs readers, so a single-instance cluster plans
+# exactly as it did before readers existed and reads nothing from AWS. A cluster
+# that does not exist yet matches no instance.
+data "aws_db_instances" "cluster" {
+  count = var.readers > 0 ? 1 : 0
+
+  filter {
+    name   = "db-cluster-id"
+    values = [lower(var.cluster_identifier)]
+  }
+}
+
+data "aws_db_instance" "existing" {
+  for_each = toset(flatten(data.aws_db_instances.cluster[*].instance_identifiers))
+
+  db_instance_identifier = each.value
+}
+
+locals {
+  # The zone of each instance the cluster already runs and still asks for. An
+  # instance it no longer asks for is about to be destroyed, so it neither keeps
+  # a zone nor counts towards one.
+  kept = {
+    for id, instance in data.aws_db_instance.existing :
+    trimprefix(id, local.instance_prefix) => instance.availability_zone
+    if contains(local.keys, trimprefix(id, local.instance_prefix))
+  }
+
+  # The zones, least occupied first. Each is prefixed with its instance count,
+  # zero-padded, so a string sort orders by count and then by zone.
+  zone_order = [
+    for entry in sort([
+      for zone in var.availability_zones :
+      format("%02d %s", length([for z in values(local.kept) : z if z == zone]), zone)
+    ]) : split(" ", entry)[1]
+  ]
+
+  new_keys = [for k in local.keys : k if !contains(keys(local.kept), k)]
+
+  zones = merge(
+    local.kept,
+    { for i, k in local.new_keys : k => local.zone_order[i % length(local.zone_order)] },
+  )
+}

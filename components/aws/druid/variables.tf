@@ -68,11 +68,18 @@ variable "tenants" {
     rds_min_acu         = optional(number, 0.5)
     rds_max_acu         = optional(number, 8)
     rds_backup_days     = optional(number, 7)
+    rds_readers         = optional(number, 0)
     msk_enabled         = optional(bool, true)
     deletion_protection = optional(bool, true)
     index_logs_expiry   = optional(number, 30)
     msq_expiry          = optional(number, 1)
   }))
+
+  # Aurora replicas beside the metadata store's first instance. Aurora takes up to 15.
+  validation {
+    condition     = alltrue([for t in values(var.tenants) : t.rds_readers >= 0 && t.rds_readers <= 15 && floor(t.rds_readers) == t.rds_readers])
+    error_message = "rds_readers must be a whole number from 0 to 15: Aurora takes up to 15 replicas."
+  }
 
   # no-doubled-env: reject a tenant key that repeats the environment token, which
   # would compose into a doubled "<env>-druid-<env>-…" name.
