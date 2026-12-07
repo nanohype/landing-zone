@@ -618,6 +618,25 @@ def mutations() -> list[Mutation]:
             marker=token("check-workflow-id-masking.py"),
         ),
         Mutation(
+            "check-role-boundaries.py",
+            "a component gains a role that carries no boundary",
+            # The shape the gate exists for: the next role, added beside
+            # model-import's Bedrock import role without the boundary that role
+            # carries. A comment holding a boundary line stands in it, and the gate
+            # reads the comment-blanked view, so the comment is not a boundary.
+            lambda t: _append(
+                t,
+                "components/aws/model-import/main.tf",
+                '\nresource "aws_iam_role" "blind_spot_unbounded" {\n'
+                '  name               = "blind-spot-unbounded"\n'
+                '  assume_role_policy = "{}"\n'
+                "  # permissions_boundary = local.permissions_boundary "
+                + token("check-role-boundaries.py") + "\n"
+                "}\n",
+            ),
+            marker=token("check-role-boundaries.py"),
+        ),
+        Mutation(
             "no-placeholders.sh",
             "a placeholder sentinel survives into deploy config",
             lambda t: _append(

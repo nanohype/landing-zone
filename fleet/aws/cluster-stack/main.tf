@@ -66,6 +66,13 @@ locals {
       kubernetes_groups = ["portal-reader"]
     }
   }
+
+  # The fleet's ceiling reaches every role this stack can create, not only the
+  # cluster's: network creates one too, the flow-log delivery role, in create mode.
+  # A vend runs under the fleet roles' CreateRole gate, which refuses a role without
+  # their boundary. Adopt mode creates no role, and network refuses a boundary there,
+  # so the stack passes none.
+  network_permissions_boundary = var.network_mode == "adopt" ? "" : var.cluster_permissions_boundary_arn
 }
 
 module "network" {
@@ -97,6 +104,7 @@ module "network" {
   team                          = var.team
   tags                          = local.spoke_tags
   enable_eks_interface_endpoint = var.enable_eks_interface_endpoint
+  permissions_boundary_arn      = local.network_permissions_boundary
 }
 
 module "cluster" {
