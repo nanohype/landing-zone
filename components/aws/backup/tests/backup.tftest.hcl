@@ -209,9 +209,6 @@ run "restore_testing_created_when_enabled" {
   }
 }
 
-# The backup service role carries the caller's permissions boundary, and none by
-# default. An unset input reaches IAM as no boundary, never as an empty string,
-# and a value that is not a policy ARN is refused at plan rather than by IAM.
 # The types staging and production test, and a selection each.
 run "restore_testing_covers_each_type_the_vault_holds" {
   command = plan
@@ -243,6 +240,9 @@ run "restore_testing_refuses_an_unsupported_type" {
   expect_failures = [var.restore_testing]
 }
 
+# The backup service role carries the caller's permissions boundary, and none by
+# default. An unset input reaches IAM as no boundary, never as an empty string,
+# and a value that is not a policy ARN is refused at plan rather than by IAM.
 run "backup_role_carries_no_boundary_by_default" {
   command = plan
 
