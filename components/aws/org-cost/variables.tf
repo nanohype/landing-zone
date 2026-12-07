@@ -87,7 +87,7 @@ variable "cost_categories" {
 }
 
 variable "cost_allocation_tag_keys" {
-  description = "User-defined tag keys to activate as cost allocation tags, so Cost Explorer and the CUR can group spend by them: karpenter.sh/nodepool, for one. AWS lists a key only once a resource carrying it has billed, up to 24 hours after, and an apply naming a key it does not list yet fails. Add a key after it has billed. Empty, the default, activates none."
+  description = "User-defined tag keys to activate as cost allocation tags, so Cost Explorer, the CUR and budget tag filters can use them. Environment comes first: every cost budget filters on it and sees $0 until it is active. PlatformId, which tenant-substrate stamps on each tenant datastore, comes next. AWS lists a key only once a resource carrying it has billed, up to 24 hours after, and an apply naming a key it does not list yet fails. Add a key after it has billed. Empty, the default, activates none."
   type        = list(string)
   default     = []
 
