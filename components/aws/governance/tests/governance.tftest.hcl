@@ -221,3 +221,59 @@ run "a_boundary_that_is_not_a_policy_arn_is_refused" {
 
   expect_failures = [var.permissions_boundary_arn]
 }
+
+# ── tenant roles: CloudWatch Logs held to the tenant ────────────────────────────
+#
+# Both tenant roles' CloudWatch Logs grants name only the log groups under the
+# tenant's own /<prefix>/ path. CloudWatch metrics support no resource-level
+# permissions, so the metric grant alone stays on "*".
+run "tenant_roles_write_only_their_own_log_groups" {
+  command = plan
+
+  module {
+    source = "./modules/tenant"
+  }
+
+  variables {
+    environment           = "staging"
+    region                = "us-east-1"
+    account_id            = "123456789012"
+    tenant_id             = "acme"
+    cluster_name          = "staging-platform"
+    force_destroy_buckets = false
+    tenant_config         = {}
+    tags                  = {}
+  }
+
+  assert {
+    condition = length(flatten([
+      for doc in [module.audit_writer_irsa.role_policy_json, module.governance_api_irsa.role_policy_json] : [
+        for s in jsondecode(doc).Statement : s if anytrue([for a in flatten([s.Action]) : startswith(a, "logs:")])
+      ]
+    ])) == 2
+    error_message = "the audit writer and the governance API must each hold one CloudWatch Logs statement"
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for doc in [module.audit_writer_irsa.role_policy_json, module.governance_api_irsa.role_policy_json] : [
+        for s in jsondecode(doc).Statement : toset(flatten([s.Resource])) == toset([
+          "arn:aws:logs:us-east-1:123456789012:log-group:/staging-governance-acme/*",
+          "arn:aws:logs:us-east-1:123456789012:log-group:/staging-governance-acme/*:log-stream:*",
+        ])
+        if anytrue([for a in flatten([s.Action]) : startswith(a, "logs:")])
+      ]
+    ]))
+    error_message = "a tenant role's CloudWatch Logs grant must name only the log groups under the tenant's own /<prefix>/ path, and their streams"
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for doc in [module.audit_writer_irsa.role_policy_json, module.governance_api_irsa.role_policy_json] : [
+        for s in jsondecode(doc).Statement : alltrue([for a in flatten([s.Action]) : startswith(a, "cloudwatch:")])
+        if contains(flatten([s.Resource]), "*")
+      ]
+    ]))
+    error_message = "only CloudWatch metric actions, which support no resource-level permissions, may stay on \"*\""
+  }
+}
