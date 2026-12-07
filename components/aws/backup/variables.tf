@@ -104,6 +104,17 @@ variable "restore_testing" {
     resource_types          = optional(list(string), ["Aurora", "DynamoDB"])
   })
   default = {}
+
+  # The ProtectedResourceType values CreateRestoreTestingSelection accepts
+  # (docs.aws.amazon.com/aws-backup/latest/devguide/API_RestoreTestingSelectionForCreate.html).
+  # Anything else fails at apply, after a plan that showed nothing wrong.
+  validation {
+    condition = alltrue([
+      for t in var.restore_testing.resource_types :
+      contains(["Aurora", "DocumentDB", "DynamoDB", "EBS", "EC2", "EFS", "FSx", "Neptune", "RDS", "S3"], t)
+    ])
+    error_message = "restore_testing.resource_types takes only AWS Backup's restore-testing types: Aurora, DocumentDB, DynamoDB, EBS, EC2, EFS, FSx, Neptune, RDS or S3."
+  }
 }
 
 variable "notification_emails" {
