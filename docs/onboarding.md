@@ -85,6 +85,7 @@ Shared sub-modules used across components:
 - **`aws/workload-identity/`** -- EKS Pod Identity role factory. Creates an IAM role trusted by `pods.eks.amazonaws.com` (no OIDC provider) and binds it to a specific Kubernetes namespace and service account through an EKS Pod Identity association.
 - **`aws/eks-vpc-endpoints/`** -- the private interface-endpoint set both create-mode `network` and `shared-network` build, so a cluster with no public egress can still reach the AWS APIs it needs.
 - **`aws/vpc-flow-logs/`** -- the flow-log destination and its delivery role, attached by whichever component owns the VPC.
+- **`aws/alert-recipients/`** -- an account's paging URL and alert email, read from the SSM parameters the owner writes and subscribed to the alert topics a component passes in (see `docs/operations.md`, Alert recipients).
 
 ### Key Files
 

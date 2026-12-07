@@ -30,6 +30,17 @@ variable "notification_emails" {
   default     = []
 }
 
+variable "alert_email_parameter" {
+  description = "Name of an SSM String parameter in this account holding the alert email address. Set, the quota alerts topic subscribes it, beside any literal addresses. The address stays out of this public repository: the owner writes it once per account (docs/operations.md, Alert recipients), and a plan fails while it is missing. AWS emails a confirmation link that the address must follow before it receives anything. Empty adds no recipient."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.alert_email_parameter == "" || can(regex("^(/[A-Za-z0-9_.-]+)+$", var.alert_email_parameter))
+    error_message = "alert_email_parameter must be an SSM parameter name: a path starting with /."
+  }
+}
+
 variable "quota_threshold_percent" {
   description = "Percentage threshold for quota alarms (0-100)"
   type        = number

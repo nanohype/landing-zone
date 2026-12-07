@@ -83,7 +83,8 @@ landing-zone/
 │   └── aws/
 │       ├── workload-identity/    # EKS Pod Identity role factory
 │       ├── eks-vpc-endpoints/    # Private endpoint set (create-mode network + shared-network)
-│       └── vpc-flow-logs/        # Flow-log destination + delivery role for both VPC owners
+│       ├── vpc-flow-logs/        # Flow-log destination + delivery role for both VPC owners
+│       └── alert-recipients/     # An account's pager URL and alert email, from SSM, onto its topics
 ├── scripts/
 │   └── init-backend-aws.sh
 ├── Taskfile.yaml

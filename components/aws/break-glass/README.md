@@ -19,8 +19,10 @@ procedure for using it.
   `sts:AssumeRole` and every `organizations:*` action.
 - **Detection.** The `<environment>-break-glass-detection` EventBridge rule matches
   CloudTrail's `AssumeRole` record for the role. It publishes the record to the
-  `<environment>-break-glass-alert` SNS topic, which is encrypted with its own CMK and emails
-  each address in `notification_emails`.
+  `<environment>-break-glass-alert` SNS topic, which is encrypted with its own CMK. The topic
+  pages the URL in `paging_endpoint_parameter` and emails the address in
+  `alert_email_parameter`, both read from the account's SSM parameters, and each address in
+  `notification_emails`.
 - **A record of each use.** The rule also writes the record to the `/<environment>/break-glass`
   log group, which keeps it for 365 days. EventBridge writes there through the log resource
   policy `<environment>-break-glass-events`, which lets `events.amazonaws.com` and
@@ -47,10 +49,11 @@ account meant to hold the emergency operators is the management account, so a le
 it only once that account exists. To stand the role up in an account:
 
 1. Set `trusted_account_ids` in the leaf to the management account's id.
-2. Set `notification_emails` to the people who must hear about every use. With none set, the
-   alert reaches nobody.
-3. Apply the leaf. Each address then receives a subscription confirmation from SNS, and the
-   alert reaches it only once confirmed.
+2. Make sure the account holds the alert parameters the leaf names, its paging URL and its
+   alert email (`docs/operations.md`, Alert recipients). The plan fails while one is missing.
+3. Apply the leaf. The paging service confirms its subscription during the apply. Each email
+   address receives a subscription confirmation from SNS, and the alert reaches it only once
+   confirmed.
 4. Follow RB-003 once from the management account, MFA included, and check that the alert
    arrives and that the assumption is in the `/<environment>/break-glass` log group.
 
@@ -77,9 +80,11 @@ it only once that account exists. To stand the role up in an account:
 | region | AWS region | `string` | n/a | yes |
 | team | Owning team for this component | `string` | n/a | yes |
 | trusted\_account\_ids | AWS account IDs allowed to assume the break-glass role. Every entry becomes<br/>an `arn:<partition>:iam::<id>:root` principal on the role's trust policy,<br/>MFA-gated.<br/><br/>No default, and both an empty list and the documented management-account<br/>placeholder are refused, because either produces the same outcome: an<br/>AdministratorAccess role that nobody can assume, on the one control whose<br/>entire purpose is to work when everything else does not. A role that reads<br/>as configured and is not is worse than an absent one — the absence is at<br/>least visible before the emergency. | `list(string)` | n/a | yes |
+| alert\_email\_parameter | Name of an SSM String parameter in this account holding the alert email address. Set, the break-glass alert topic subscribes it, beside any literal addresses. The address stays out of this public repository: the owner writes it once per account (docs/operations.md, Alert recipients), and a plan fails while it is missing. AWS emails a confirmation link that the address must follow before it receives anything. Empty adds no recipient. | `string` | `""` | no |
 | enable\_permissions\_boundary | Enable permissions boundary on break-glass role | `bool` | `true` | no |
 | max\_session\_duration | Maximum session duration in seconds for break-glass role | `number` | `3600` | no |
 | notification\_emails | Email addresses for break-glass usage notifications | `list(string)` | `[]` | no |
+| paging\_endpoint\_parameter | Name of an SSM String parameter in this account holding the paging service's HTTPS integration URL. Set, the break-glass alert topic, which fires when the break-glass role is assumed, subscribes it over HTTPS. The URL stays out of this public repository: the owner writes it once per account (docs/operations.md, Alert recipients), and a plan fails while it is missing. A String rather than a SecureString, so the read-only plan and drift roles can read it without kms:Decrypt. Empty pages no one. | `string` | `""` | no |
 | tags | Additional tags | `map(string)` | `{}` | no |
 
 ### Outputs

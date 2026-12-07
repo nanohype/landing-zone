@@ -457,10 +457,10 @@ Who an alert reaches is an estate value, and this repository is public, so no re
 
 | Parameter | Holds | Named by | Accounts that name it |
 |---|---|---|---|
-| `/eks-agent-platform/<env>/alerts/pager_url` | The paging service's HTTPS integration URL | `observability`'s `paging_endpoint_parameter`, whose critical and warning topics subscribe it; `shared-observability`'s, for the central topics an adopt-mode cluster publishes to | `workload-production`, `workload-staging`, `shared-services` |
-| `/eks-agent-platform/<env>/alerts/email` | One email address | `cost`'s and `org-cost`'s `alert_email_parameter`, which every budget threshold and the anomaly subscription email | `workload-production`, `workload-staging`, `workload-development`, `management` |
+| `/eks-agent-platform/<env>/alerts/pager_url` | The paging service's HTTPS integration URL | `paging_endpoint_parameter` on `observability` (its critical and warning topics), `shared-observability` (the central topics an adopt-mode cluster publishes to), `break-glass` (assuming the role) and `org-security` (high-severity GuardDuty and critical Security Hub findings) | `workload-production`, `workload-staging`, `shared-services`, `management` |
+| `/eks-agent-platform/<env>/alerts/email` | One email address | `alert_email_parameter` on `cost` and `org-cost` (every budget threshold, the anomaly subscription and, in `cost`, the cost-alerts topic), `backup` (failed backup, copy and restore-test jobs), `service-quotas` (quotas near their limit), `break-glass` and `org-security` | `workload-production`, `workload-staging`, `workload-development`, `management` |
 
-`<env>` is the leaf's environment: `production`, `staging`, `development`, `shared` or `org`. Development names no pager: its cluster alarms are off, and managed-monitoring routes Alertmanager to the topics only in staging and production, so nothing would page.
+`<env>` is the leaf's environment: `production`, `staging`, `development`, `shared` or `org`. Development names no pager: its cluster alarms are off, managed-monitoring routes Alertmanager to the topics only in staging and production, and its break-glass alert emails rather than pages. Every component reads and subscribes the parameters through one module, `modules/aws/alert-recipients`, which holds the checks below.
 
 Write an account's parameters before the first plan of a leaf that names them, because the plan reads them and fails while one is missing. Under that account's credentials:
 
@@ -477,7 +477,7 @@ What refuses a wrong recipient:
 
 - **The plan**, when a named parameter is missing, is a `SecureString`, holds a pager URL that is not `https://`, or holds anything but one email address. A `SecureString` is refused because the read-only plan and drift roles hold no `kms:Decrypt`: the deploy role would plan it and drift would not.
 - **`cost` and `org-cost`**, when a budget threshold or anomaly detection has no recipient at all. AWS Budgets refuses such a notification only at apply.
-- **`scripts/check-production-alert-recipients.py`**, in CI, when a production `observability` or `cost` leaf names no recipient. In adopt mode it requires the paging parameter on every `shared-observability` leaf instead.
+- **`scripts/check-production-alert-recipients.py`**, in CI, when an alerting leaf in `production` or in the management account's `org` names no recipient. `observability`, `break-glass` and `org-security` must name the paging parameter; `cost`, `org-cost`, `backup` and `service-quotas` the email parameter or a literal list. In adopt mode it requires the paging parameter on every `shared-observability` leaf instead of on `observability`.
 
 The paging subscription waits for the service to confirm it, so an apply against an endpoint that never confirms fails rather than leaving a subscription that delivers nothing. Each message names the topic it came from, so the paging service can page on critical and open a ticket on warning. AWS Budgets and Cost Anomaly Detection email the address directly.
 

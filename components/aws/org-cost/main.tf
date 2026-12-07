@@ -87,31 +87,19 @@ resource "aws_ce_cost_category" "this" {
   tags = local.tags
 }
 
-# The account's alert email, from the SSM parameter the owner writes once
-# (docs/operations.md, Alert recipients), so the address stays out of this public
-# repository. The data source marks the value sensitive, so no plan shows it.
-data "aws_ssm_parameter" "alert_email" {
-  count = var.alert_email_parameter != "" ? 1 : 0
-  name  = var.alert_email_parameter
+# The account's alert email, from the parameter this account holds
+# (docs/operations.md, Alert recipients). AWS Budgets and Cost Anomaly
+# Detection email it directly.
+module "alert_recipients" {
+  source = "../../../modules/aws/alert-recipients"
 
-  lifecycle {
-    # A SecureString needs kms:Decrypt, which the read-only plan and drift roles
-    # do not hold: the deploy role's plan would read it and drift's would not.
-    postcondition {
-      condition     = self.type == "String"
-      error_message = "${var.alert_email_parameter} must be a String parameter: the read-only plan and drift roles cannot decrypt a SecureString."
-    }
-    postcondition {
-      condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", self.value))
-      error_message = "${var.alert_email_parameter} must hold one email address."
-    }
-  }
+  alert_email_parameter = var.alert_email_parameter
 }
 
 locals {
   # Every budget recipient: the leaf's literal addresses, then the account's
   # parameter.
-  alert_emails = concat(var.budget_alert_emails, data.aws_ssm_parameter.alert_email[*].value)
+  alert_emails = concat(var.budget_alert_emails, module.alert_recipients.alert_emails)
 }
 
 ################################################################################
@@ -207,7 +195,7 @@ resource "aws_ce_anomaly_subscription" "this" {
     for_each = var.alert_email_parameter != "" ? ["alert_email_parameter"] : []
     content {
       type    = "EMAIL"
-      address = data.aws_ssm_parameter.alert_email[0].value
+      address = module.alert_recipients.alert_emails[0]
     }
   }
 }
