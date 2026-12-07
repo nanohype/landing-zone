@@ -102,6 +102,10 @@ locals {
   # block the module actually allocated, not whatever the pool would preview next.
   subnet_base_cidr = terraform_data.ipam_cidr_pin.output
 
+  # The boundary the flow-log delivery role carries. Empty means none, which IAM
+  # must receive as null rather than as an empty string.
+  permissions_boundary = var.permissions_boundary_arn != "" ? var.permissions_boundary_arn : null
+
   tags = merge(var.tags, {
     Component = "shared-network"
     Team      = var.team
@@ -189,8 +193,9 @@ module "vpc_flow_logs" {
 
   count = var.enable_flow_logs ? 1 : 0
 
-  vpc_id         = module.vpc.vpc_id
-  log_group_name = "/aws/vpc-flow-logs/${var.environment}-shared"
-  role_name      = "${var.environment}-shared-net-flow-logs"
-  tags           = local.tags
+  vpc_id               = module.vpc.vpc_id
+  log_group_name       = "/aws/vpc-flow-logs/${var.environment}-shared"
+  role_name            = "${var.environment}-shared-net-flow-logs"
+  permissions_boundary = local.permissions_boundary
+  tags                 = local.tags
 }
