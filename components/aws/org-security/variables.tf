@@ -74,6 +74,28 @@ variable "alert_email_endpoints" {
   default     = []
 }
 
+variable "paging_endpoint_parameter" {
+  description = "Name of an SSM String parameter in this account holding the paging service's HTTPS integration URL. Set, the security alerts topic, which carries GuardDuty findings of severity 7 or more and critical Security Hub findings, subscribes it over HTTPS. The URL stays out of this public repository: the owner writes it once per account (docs/operations.md, Alert recipients), and a plan fails while it is missing. A String rather than a SecureString, so the read-only plan and drift roles can read it without kms:Decrypt. Empty pages no one."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.paging_endpoint_parameter == "" || can(regex("^(/[A-Za-z0-9_.-]+)+$", var.paging_endpoint_parameter))
+    error_message = "paging_endpoint_parameter must be an SSM parameter name: a path starting with /."
+  }
+}
+
+variable "alert_email_parameter" {
+  description = "Name of an SSM String parameter in this account holding the alert email address. Set, the security alerts topic subscribes it, beside any literal addresses. The address stays out of this public repository: the owner writes it once per account (docs/operations.md, Alert recipients), and a plan fails while it is missing. AWS emails a confirmation link that the address must follow before it receives anything. Empty adds no recipient."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.alert_email_parameter == "" || can(regex("^(/[A-Za-z0-9_.-]+)+$", var.alert_email_parameter))
+    error_message = "alert_email_parameter must be an SSM parameter name: a path starting with /."
+  }
+}
+
 variable "team" {
   description = "Owning team for this component"
   type        = string

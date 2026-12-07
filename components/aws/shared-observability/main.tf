@@ -156,39 +156,19 @@ resource "aws_sns_topic_subscription" "email" {
   endpoint  = each.value.endpoint
 }
 
-# The fleet on-call's paging service, from the SSM parameter the owner writes
-# once in this account (docs/operations.md, Alert recipients), so the
-# integration URL stays out of this public repository. critical and warning
-# reach it from every adopting cluster; info reaches no one.
-data "aws_ssm_parameter" "paging_endpoint" {
-  count = var.paging_endpoint_parameter != "" ? 1 : 0
-  name  = var.paging_endpoint_parameter
+# The fleet on-call's paging service, from the parameter this account holds
+# (docs/operations.md, Alert recipients). critical and warning reach it from
+# every adopting cluster; info reaches no one.
+module "alert_recipients" {
+  source = "../../../modules/aws/alert-recipients"
 
-  lifecycle {
-    # A SecureString needs kms:Decrypt, which the read-only plan and drift roles
-    # do not hold: the deploy role's plan would read it and drift's would not.
-    postcondition {
-      condition     = self.type == "String"
-      error_message = "${var.paging_endpoint_parameter} must be a String parameter: the read-only plan and drift roles cannot decrypt a SecureString."
-    }
-    postcondition {
-      condition     = startswith(self.value, "https://")
-      error_message = "${var.paging_endpoint_parameter} must hold an https:// URL: SNS reaches a paging service over HTTPS."
-    }
-  }
+  paging_endpoint_parameter = var.paging_endpoint_parameter
+  paged_topic_arns          = { for sev in ["critical", "warning"] : sev => aws_sns_topic.this[sev].arn }
 }
 
-resource "aws_sns_topic_subscription" "paging" {
-  for_each = var.paging_endpoint_parameter != "" ? toset(["critical", "warning"]) : toset([])
-
-  topic_arn = aws_sns_topic.this[each.key].arn
-  protocol  = "https"
-  endpoint  = data.aws_ssm_parameter.paging_endpoint[0].value
-
-  # A paging service confirms its own subscription. The apply waits for that,
-  # so an endpoint that never confirms fails the apply rather than leaving a
-  # pending subscription that delivers nothing.
-  endpoint_auto_confirms = true
+moved {
+  from = aws_sns_topic_subscription.paging
+  to   = module.alert_recipients.aws_sns_topic_subscription.paging
 }
 
 ################################################################################

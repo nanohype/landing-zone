@@ -152,6 +152,18 @@ resource "aws_sns_topic_subscription" "email" {
   endpoint  = each.value
 }
 
+# The management account's recipients, from the parameters it holds
+# (docs/operations.md, Alert recipients). A high-severity GuardDuty or critical
+# Security Hub finding pages the on-call and emails the alert address.
+module "alert_recipients" {
+  source = "../../../modules/aws/alert-recipients"
+
+  paging_endpoint_parameter = var.paging_endpoint_parameter
+  alert_email_parameter     = var.alert_email_parameter
+  paged_topic_arns          = { security_alerts = aws_sns_topic.security_alerts.arn }
+  emailed_topic_arns        = { security_alerts = aws_sns_topic.security_alerts.arn }
+}
+
 ################################################################################
 # SSM Parameters
 ################################################################################

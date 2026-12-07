@@ -278,6 +278,21 @@ def mutations() -> list[Mutation]:
             marker=token("check-datastore-ingress-source.py"),
         ),
         Mutation(
+            "check-deploy-order.py",
+            "the documented deploy order puts cluster-bootstrap ahead of dns, which its "
+            "leaves depend on",
+            lambda t: _edit(
+                t,
+                "docs/operations.md",
+                "7. dns                        (standalone; the environment's public zone and wildcard certificate)\n"
+                "8. cluster-bootstrap          (depends on network + cluster + cluster-addons + dns + managed-monitoring)\n",
+                "7. cluster-bootstrap          (depends on network + cluster + cluster-addons + dns + managed-monitoring; "
+                + token("check-deploy-order.py") + ")\n"
+                "8. dns                        (standalone; the environment's public zone and wildcard certificate)\n",
+            ),
+            marker=token("check-deploy-order.py"),
+        ),
+        Mutation(
             "check-documented-oidc-trust.py",
             "a document claims a bare :* OIDC subject the component does not emit",
             lambda t: _append(

@@ -29,4 +29,11 @@ inputs = {
 
   enable_cross_region_aggregation = false
   alert_email_endpoints           = []
+
+  # The account's alert recipients, held in its SSM parameter store rather than
+  # here (docs/operations.md, Alert recipients). A high-severity GuardDuty or
+  # critical Security Hub finding pages the on-call and emails the alert address.
+  # The plan fails while a named parameter is missing.
+  paging_endpoint_parameter = "/eks-agent-platform/org/alerts/pager_url"
+  alert_email_parameter     = "/eks-agent-platform/org/alerts/email"
 }
