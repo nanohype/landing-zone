@@ -30,6 +30,12 @@ variable "traffic_type" {
   }
 }
 
+variable "permissions_boundary" {
+  description = "ARN of the permissions boundary to attach to the delivery role. null = no boundary (the default)."
+  type        = string
+  default     = null
+}
+
 variable "tags" {
   description = "Tags applied to the flow log, log group, and IAM role."
   type        = map(string)
