@@ -58,13 +58,13 @@
       "extractVersionTemplate": "^v(?<version>.*)$"
     },
     {
-      "description": "Python packages installed by a bare pip install in a workflow step \u2014 the workflow-security and YAML-parsing gates among them. No manifest exists for these, so the pin is invisible to every built-in manager. The pattern skips pip's own flags: `pip install --quiet x==y` is the same pin as `pip install x==y`, and a matcher that only knows the bare form leaves the flagged one unwatched while reading as coverage.",
+      "description": "Python packages installed by a bare pip install in a workflow step \u2014 the workflow-security and YAML-parsing gates among them. No manifest exists for these, so the pin is invisible to every built-in manager. The pattern skips pip's own flags: `pip install --quiet x==y` is the same pin as `pip install x==y`, and a matcher that only knows the bare form leaves the flagged one unwatched while reading as coverage. It reaches the first package after `pip install` and no other, so each install names one package; the version takes any number of parts, as types-PyYAML's four do, because a three-part capture would rewrite part of it.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^\\.github/workflows/.+\\.ya?ml$/"
       ],
       "matchStrings": [
-        "pip install (?:-[-\\w]+ )*(?<depName>[a-zA-Z0-9._-]+)==(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"
+        "pip install (?:-[-\\w]+ )*(?<depName>[a-zA-Z0-9._-]+)==(?<currentValue>[0-9]+(?:\\.[0-9]+)+)"
       ],
       "datasourceTemplate": "pypi"
     },
