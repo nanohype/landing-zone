@@ -191,7 +191,7 @@ variable "enable_agent_platform" {
 }
 
 variable "enable_managed_monitoring" {
-  description = "Stamp the Amazon Managed Grafana workspace URL (read from the SSM parameter the managed-monitoring component writes under `/eks-agent-platform/<cluster-name>/managed-monitoring/`) onto the cluster Secret, where the dashboards ApplicationSet injects it into the Grafana CR. Opt-in (default false), mirroring enable_eval_runtime: set true only on a cluster whose managed-monitoring component has already applied and published the parameter — a default-true fails the SSM read on any cluster that doesn't run managed-monitoring. Left false, the dashboards Grafana CR renders without an external URL."
+  description = "Stamp the environment's monitoring endpoints onto the cluster Secret: the Amazon Managed Grafana URL and the AMP endpoint and workspace id, read from the SSM parameters managed-monitoring writes under `/eks-agent-platform/<cluster-name>/managed-monitoring/`, and the Loki and Tempo bucket names cluster-addons writes under `/eks-agent-platform/<cluster-name>/cluster-addons/`. The dashboards ApplicationSet injects the Grafana URL into the Grafana CR, and the addons-observability ApplicationSet uses the buckets as Loki's and Tempo's S3 backends. Opt-in (default false), mirroring enable_eval_runtime: set true on a cluster whose managed-monitoring and cluster-addons have already applied, with both ordered before this leaf — the reads fail on a cluster that runs neither. Left false, the Grafana CR renders without an external URL and Loki and Tempo keep filesystem storage."
   type        = bool
   default     = false
 }
