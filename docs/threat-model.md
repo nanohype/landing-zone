@@ -378,8 +378,10 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
   opened on the node SG.
 - **State** — concurrent applies corrupting state. Mitigated by the S3 lockfile.
 - **Residual** — this is a single-region template by design (documented in
-  `.checkov.yaml`); regional outage is an accepted trade-off a regulated fork must
-  revisit.
+  `.checkov.yaml`); regional outage is an accepted trade-off. The platform team
+  owns that acceptance, and reviews it before the first regulated tenant onboards
+  or the platform commits to a production SLA, whichever comes first. A regulated
+  fork revisits it the same way.
 
 ## What this model excludes
 
