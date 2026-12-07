@@ -222,7 +222,7 @@ variable "oidc_thumbprints" {
 variable "create_permissions_boundary" {
   description = <<-EOT
     Create this component's permissions boundary (permissions_boundary_name) and
-    attach it to the deploy role and the plan role. It allows everything, so the
+    attach it to every role this leaf creates. It allows everything, so the
     attached managed policies stay the effective grant, and denies what a CI
     session must never do directly, as itself: change the boundary, the roles a
     github-oidc leaf creates (or their Component tag) or the GitHub OIDC
@@ -246,7 +246,7 @@ variable "create_permissions_boundary" {
 
   validation {
     condition     = !var.create_permissions_boundary || var.create_deploy_role || var.create_plan_role
-    error_message = "create_permissions_boundary needs a role to carry it: set it on the leaf that creates the deploy or plan role (an ECR Public pull leaf, which creates neither, would mint a second boundary nothing carries, under the same name)."
+    error_message = "create_permissions_boundary belongs on the leaf that creates the deploy or plan role: the boundary's name is account-global, and an ECR Public pull leaf beside it would mint a second one under the same name. An ECR Public pull leaf takes that leaf's boundary through permissions_boundary_arn."
   }
 }
 
@@ -262,7 +262,7 @@ variable "permissions_boundary_name" {
 }
 
 variable "permissions_boundary_arn" {
-  description = "An existing permissions boundary to put on the deploy and plan roles instead of the one create_permissions_boundary creates. Empty = none, unless create_permissions_boundary is set."
+  description = "An existing permissions boundary to put on every role this component creates instead of the one create_permissions_boundary creates: on an ECR Public pull leaf, the github-oidc leaf's boundary. Empty = none, unless create_permissions_boundary is set."
   type        = string
   default     = ""
 }

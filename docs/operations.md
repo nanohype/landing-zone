@@ -82,10 +82,11 @@ account-level OIDC provider three times.
 
 It is also applied **locally**, with the account's own admin credentials, never by `deploy.yml`. In
 `workload-development` the deploy role carries `AdministratorAccess` under the `github-actions-boundary`
-permissions boundary the component creates, on both the deploy and the plan role, and that boundary
-refuses the session's direct writes to the boundary itself, to the roles a `github-oidc` leaf creates
-(and their `Component` tag) and to the GitHub OIDC provider (plus stripping any boundary, assuming a
-role, minting IAM users or keys, Organizations and account writes, and disabling the audit services;
+permissions boundary the component creates, on both the deploy and the plan role (the `ecr-public-pull`
+leaf puts the same boundary on its pull role), and that boundary refuses the session's direct writes to
+the boundary itself, to the roles a `github-oidc` leaf creates (and their `Component` tag) and to the
+GitHub OIDC provider (plus stripping any boundary, assuming a role, minting IAM users or keys,
+Organizations and account writes, and disabling the audit services;
 the list, its reasons and what it does not stop are in
 [first-deploy-aws.md](first-deploy-aws.md#execution-model-local-default-vs-ci)). A `deploy.yml` plan
 with `component=all` reaches the `github-oidc` and `ecr-public-pull` leaves too, and an apply can name
