@@ -192,3 +192,76 @@ run "cluster_name_rejects_doubled_env" {
     var.cluster_name,
   ]
 }
+
+# ── The fleet's boundary reaches the network's role too ──────────────────────
+# network creates the flow-log delivery role in create mode, and a vend runs under
+# the fleet roles' CreateRole gate, which refuses a role without their boundary.
+run "network_takes_the_fleet_boundary_in_create_mode" {
+  command = plan
+
+  variables {
+    cluster_permissions_boundary_arn = "arn:aws:iam::123456789012:policy/eks-fleet/vend-boundary"
+  }
+
+  assert {
+    condition     = local.network_permissions_boundary == "arn:aws:iam::123456789012:policy/eks-fleet/vend-boundary"
+    error_message = "in create mode the network must take the fleet's boundary, or its flow-log role is created without the ceiling the fleet roles' CreateRole gate requires"
+  }
+}
+
+# Adopt mode creates no network role, and network refuses a boundary there, so this
+# plan fails at network's own validation if the stack passes the fleet's boundary on.
+# The overrides describe a correctly shared VPC, the way network's own suite does: the
+# subnet sits in the adopted VPC, and its route table's one route is the default egress
+# route through a NAT gateway. override_data cannot vary a subnet per instance, so the
+# run adopts one subnet at max_azs = 1.
+run "network_takes_no_boundary_in_adopt_mode" {
+  command = plan
+
+  variables {
+    network_mode                     = "adopt"
+    adopt_vpc_id                     = "vpc-0123456789abcdef0"
+    adopt_private_subnet_ids         = ["subnet-0123456789abcdef0"]
+    max_azs                          = 1
+    cluster_permissions_boundary_arn = "arn:aws:iam::123456789012:policy/eks-fleet/vend-boundary"
+  }
+
+  override_data {
+    target = module.network.data.aws_subnet.adopt_private
+    values = {
+      vpc_id               = "vpc-0123456789abcdef0"
+      availability_zone    = "us-east-1a"
+      availability_zone_id = "use1-az1"
+    }
+  }
+  override_data {
+    target = module.network.data.aws_route_table.adopt_private
+    values = {
+      route_table_id = "rtb-0123456789abcdef0"
+      routes = [
+        {
+          cidr_block                 = "0.0.0.0/0"
+          ipv6_cidr_block            = ""
+          destination_prefix_list_id = ""
+          carrier_gateway_id         = ""
+          core_network_arn           = ""
+          egress_only_gateway_id     = ""
+          gateway_id                 = ""
+          instance_id                = ""
+          local_gateway_id           = ""
+          nat_gateway_id             = "nat-0123456789abcdef0"
+          network_interface_id       = ""
+          odb_network_arn            = ""
+          transit_gateway_id         = ""
+          vpc_endpoint_id            = ""
+          vpc_peering_connection_id  = ""
+        },
+      ]
+    }
+  }
+
+  assert {
+    condition     = local.network_permissions_boundary == ""
+    error_message = "in adopt mode the network creates no role and refuses a boundary, so the stack must pass none"
+  }
+}
