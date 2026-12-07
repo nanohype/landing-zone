@@ -339,8 +339,8 @@ teardown() {
   # Whatever the finalizers did not cover — including roles from an earlier run,
   # whose Platform CRs are long gone — must go before agent-iam is destroyed.
   reap_operator_roles
-  # Destroy substrate in reverse dependency order (agent-iam depends on secrets;
-  # both depend on cluster). cluster-bootstrap is in-cluster only (no billable AWS)
+  # Destroy substrate in reverse dependency order (agent-iam depends on secrets
+  # and bedrock-guardrail; agent-iam and secrets depend on cluster). cluster-bootstrap is in-cluster only (no billable AWS)
   # + finalizer-prone, so it dies with the cluster.
   local destroy_failed=""
   # tenant-substrate first: it depends on cluster + secrets, so destroying it
@@ -350,7 +350,7 @@ teardown() {
   # github_repository_deploy_key on the tenants repo — the one thing it creates
   # that destroying the cluster does not remove, so skipping its destroy leaves a
   # credential on a private repo behind on every run.
-  for c in tenant-substrate cluster-bootstrap agent-iam secrets cluster network; do
+  for c in tenant-substrate cluster-bootstrap agent-iam bedrock-guardrail secrets cluster network; do
     log "destroy $c"
     if ! tg "$c" destroy -auto-approve >"$WORK/destroy-$c.log" 2>&1; then
       # Retrying a mutation is normally how one logical operation becomes two real
@@ -470,7 +470,7 @@ aws logs delete-log-group --log-group-name "/aws/eks/$CLUSTER/cluster" --region 
   echo "  reaped orphaned log group /aws/eks/$CLUSTER/cluster" || true
 # Clear any stale state locks from a prior interrupted run so this apply isn't
 # blocked waiting on a lock that will never release on its own.
-for c in network cluster secrets cluster-bootstrap agent-iam tenant-substrate; do clear_lock "$c"; done
+for c in network cluster secrets bedrock-guardrail cluster-bootstrap agent-iam tenant-substrate; do clear_lock "$c"; done
 
 # Drop the untracked provider locks and source caches under this environment, so
 # the run's provider versions come from the repository rather than from whatever
@@ -557,7 +557,7 @@ echo "  cluster API will be reachable from ${RUNNER_IP}/32 only"
 # of guessing. That is correct, and it means every caller must supply it —
 # rackctl does, and so must this script.
 #
-# A sweep of all six roots this run applies — every variable that is required,
+# A sweep of all seven roots this run applies — every variable that is required,
 # has no default, and receives no value from _envcommon, the leaf or root.hcl —
 # returns this one and nothing else. That is a statement about this class only:
 # a variable with a default that is wrong here, or one supplied as empty, would
@@ -567,7 +567,7 @@ echo "  app-of-apps will point at $TF_VAR_gitops_repo_url"
 
 # The development leaf sets enable_external_dns = true and declares
 # `dependencies { paths = ["../dns"] }` to order the dns component ahead of it.
-# This run applies six roots by name and never applies dns, so cluster-bootstrap
+# This run applies seven roots by name and never applies dns, so cluster-bootstrap
 # reached for a parameter nothing had written:
 #
 #   Error: reading SSM Parameter
@@ -587,8 +587,8 @@ echo "  app-of-apps will point at $TF_VAR_gitops_repo_url"
 export TF_VAR_enable_external_dns=false
 echo "  external-dns annotation disabled (dns component is not in this run)"
 
-# Every dependency edge the six roots declare, checked rather than assumed:
-# cluster->network, secrets->cluster, agent-iam->{cluster,secrets},
+# Every dependency edge the seven roots declare, checked rather than assumed:
+# cluster->network, secrets->cluster, agent-iam->{cluster,secrets,bedrock-guardrail},
 # tenant-substrate->{cluster,network}, cluster-bootstrap->{cluster,network,dns}.
 # `../dns` is the only one pointing outside the set, and the apply order below
 # satisfies the rest.
@@ -663,6 +663,12 @@ echo "  catalog Synced: $aoa_children Application(s), none blocked on rendering"
 # missing secrets state fails the agent-iam apply loudly instead of baking the mock
 # KMS ARN into real SSE-KMS + IAM config.
 log "APPLY secrets"; tg secrets apply -auto-approve
+# bedrock-guardrail is the guardrail agent-iam names in the tenant baseline and
+# boundary (dependency.bedrock_guardrail.outputs.guardrail_arn). It depends on
+# nothing and MUST apply before agent-iam, for the reason secrets does: that
+# dependency's mock is restricted to validate/plan, so a missing guardrail fails
+# the agent-iam apply instead of writing the mock ARN into a live policy.
+log "APPLY bedrock-guardrail"; tg bedrock-guardrail apply -auto-approve
 log "APPLY agent-iam"; tg agent-iam apply -auto-approve
 
 # tenant-substrate provisions every stateful store a tenant declares, and until

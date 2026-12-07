@@ -103,6 +103,30 @@ variable "bedrock_inference_profile_geos" {
   }
 }
 
+variable "bedrock_guardrail_arn" {
+  description = "ARN of the account's agent-platform guardrail, without a version: the bedrock-guardrail component's guardrail_arn, which envcommon wires. With enforce_bedrock_guardrail on, every tenant model call must name one of its numbered versions. Empty names none."
+  type        = string
+  default     = ""
+
+  # A version suffix here would pin one version where every numbered version is
+  # meant, and anything but a guardrail ARN matches no call's guardrail at all.
+  validation {
+    condition     = var.bedrock_guardrail_arn == "" || can(regex("^arn:aws[a-z-]*:bedrock:[a-z0-9-]+:[0-9]{12}:guardrail/[a-z0-9]+$", var.bedrock_guardrail_arn))
+    error_message = "bedrock_guardrail_arn must be empty or a Bedrock guardrail ARN with no version suffix: arn:<partition>:bedrock:<region>:<account-id>:guardrail/<id>."
+  }
+}
+
+variable "enforce_bedrock_guardrail" {
+  description = "Hold every tenant model call to a numbered version of bedrock_guardrail_arn: the tenant baseline grants Bedrock invocation only with one, and the tenant permissions boundary denies invocation without one, whatever else a tenant role is granted. Off by default, because a caller that does not send the guardrail's id and version is refused once it is on. Turn it on in an environment only when every Bedrock caller there sends them, and after a call through an inference profile has been seen to pass with it on."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enforce_bedrock_guardrail || var.bedrock_guardrail_arn != ""
+    error_message = "enforce_bedrock_guardrail needs bedrock_guardrail_arn: the guardrail whose numbered versions every tenant model call must name."
+  }
+}
+
 variable "team" {
   description = "Owning team tag"
   type        = string

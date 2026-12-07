@@ -672,3 +672,102 @@ run "operator_can_create_but_never_delete_a_schedule_group" {
     error_message = "the operator role must hold no schedule or schedule-group delete — deleting a group deletes every schedule in it, and those are the tenant's runtime state"
   }
 }
+
+# ── The platform guardrail: required of every tenant model call once enforced ──
+#
+# Off by default, so a caller that does not yet send the guardrail is not
+# refused: nothing in the baseline or the boundary names a guardrail.
+run "guardrail_is_not_enforced_by_default" {
+  command = plan
+
+  variables {
+    bedrock_guardrail_arn = "arn:aws:bedrock:us-east-1:123456789012:guardrail/abcdef123456"
+  }
+
+  assert {
+    condition     = !strcontains(aws_iam_policy.tenant_baseline.policy, "bedrock:GuardrailIdentifier") && !strcontains(aws_iam_policy.tenant_boundary.policy, "bedrock:GuardrailIdentifier")
+    error_message = "with enforce_bedrock_guardrail off, neither the tenant baseline nor the tenant boundary may condition anything on bedrock:GuardrailIdentifier"
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(aws_iam_policy.tenant_baseline.policy).Statement : s
+      if try(s.Sid, "") == "BedrockInvoke" && try(s.Condition, null) == null
+    ]) == 1
+    error_message = "with enforce_bedrock_guardrail off, BedrockInvoke must be the one unconditioned grant on the allowlisted inference profiles"
+  }
+}
+
+# Enforced: the invoke grants hold only for a call naming a numbered version of
+# the platform guardrail, the unconditioned grant is gone rather than left beside
+# them, and the boundary denies every invoke without one, whatever else a role
+# is granted.
+run "an_enforced_guardrail_holds_every_tenant_model_call_to_it" {
+  command = plan
+
+  variables {
+    bedrock_guardrail_arn     = "arn:aws:bedrock:us-east-1:123456789012:guardrail/abcdef123456"
+    enforce_bedrock_guardrail = true
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(aws_iam_policy.tenant_baseline.policy).Statement : s
+      if try(s.Sid, "") == "BedrockInvoke"
+    ]) == 1
+    error_message = "an enforced guardrail must replace the unconditioned BedrockInvoke grant, not add a second one beside it: Allow statements are a union"
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(aws_iam_policy.tenant_baseline.policy).Statement : s
+      if try(s.Sid, "") == "BedrockInvoke"
+      && s.Condition == { ArnLike = { "bedrock:GuardrailIdentifier" = "arn:aws:bedrock:us-east-1:123456789012:guardrail/abcdef123456:*" } }
+    ]) == 1
+    error_message = "BedrockInvoke must grant the inference profiles only for a call naming a numbered version of the platform guardrail (ArnLike <arn>:*)"
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(aws_iam_policy.tenant_baseline.policy).Statement : s
+      if try(s.Sid, "") == "BedrockInvokeModelsThroughProfiles"
+      && s.Condition.ArnLike["bedrock:GuardrailIdentifier"] == "arn:aws:bedrock:us-east-1:123456789012:guardrail/abcdef123456:*"
+      && length(s.Condition.ArnLike["bedrock:InferenceProfileArn"]) > 0
+    ]) == 1
+    error_message = "the models behind the profiles must be granted only through an allowlisted profile AND with a numbered version of the platform guardrail"
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(aws_iam_policy.tenant_boundary.policy).Statement : s
+      if try(s.Sid, "") == "DenyModelCallsWithoutThePlatformGuardrail"
+      && s.Effect == "Deny"
+      && s.Resource == "*"
+      && toset(s.Action) == toset(["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream", "bedrock:Converse", "bedrock:ConverseStream"])
+      && s.Condition == { ArnNotLike = { "bedrock:GuardrailIdentifier" = "arn:aws:bedrock:us-east-1:123456789012:guardrail/abcdef123456:*" } }
+    ]) == 1
+    error_message = "the tenant boundary must deny every invoke action on any resource unless the call names a numbered version of the platform guardrail (ArnNotLike, which also holds when the call names none)"
+  }
+}
+
+run "enforcing_without_a_guardrail_is_refused" {
+  command = plan
+
+  variables {
+    enforce_bedrock_guardrail = true
+  }
+
+  expect_failures = [var.enforce_bedrock_guardrail]
+}
+
+# A version suffix would read as "this version", where the condition appends its
+# own ":*" for every numbered version.
+run "a_guardrail_arn_with_a_version_is_refused" {
+  command = plan
+
+  variables {
+    bedrock_guardrail_arn = "arn:aws:bedrock:us-east-1:123456789012:guardrail/abcdef123456:1"
+  }
+
+  expect_failures = [var.bedrock_guardrail_arn]
+}

@@ -76,6 +76,19 @@ locals {
     for id in var.bedrock_allowed_model_ids : "arn:${local.partition}:bedrock:*::foundation-model/${id}"
   ]
 
+  # Every numbered version of the platform guardrail. A model call names one as
+  # guardrailIdentifier plus guardrailVersion, which Bedrock evaluates as
+  # bedrock:GuardrailIdentifier = <arn>:<version>. ":*" admits each numbered
+  # version, so publishing a new one needs no change here, and refuses DRAFT, whose
+  # identifier carries no version: a numbered version never changes, DRAFT does.
+  bedrock_guardrail_versions = "${var.bedrock_guardrail_arn}:*"
+
+  # The key the invoke grants add when the guardrail is enforced, and nothing
+  # when it is not: a grant whose condition names no guardrail is unchanged.
+  bedrock_guardrail_condition = var.enforce_bedrock_guardrail ? {
+    "bedrock:GuardrailIdentifier" = local.bedrock_guardrail_versions
+  } : {}
+
   tags = merge(var.tags, {
     Component = "agent-iam"
     Team      = var.team
@@ -96,7 +109,7 @@ resource "aws_iam_policy" "tenant_boundary" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         # The tenant role serves every workload class in a Platform's
         # namespace: the app's chart pods and AgentFleet pods, both running as
@@ -217,7 +230,29 @@ resource "aws_iam_policy" "tenant_boundary" {
         Action      = ["iam:*"]
         NotResource = "arn:${local.partition}:iam::${local.account_id}:role/*-scheduler-invoke"
       },
-    ]
+      ], var.enforce_bedrock_guardrail ? [
+      {
+        # With the guardrail enforced, no tenant model call goes without it,
+        # whatever grant the role carries, extraPolicyArns included. ArnNotLike
+        # also holds when the call names no guardrail at all: a negated operator
+        # is true when its key is absent. Resource "*" reaches the inference-
+        # profile check as well as the model's.
+        Sid    = "DenyModelCallsWithoutThePlatformGuardrail"
+        Effect = "Deny"
+        Action = [
+          "bedrock:InvokeModel",
+          "bedrock:InvokeModelWithResponseStream",
+          "bedrock:Converse",
+          "bedrock:ConverseStream",
+        ]
+        Resource = "*"
+        Condition = {
+          ArnNotLike = {
+            "bedrock:GuardrailIdentifier" = local.bedrock_guardrail_versions
+          }
+        }
+      },
+    ] : [])
   })
 
   tags = local.tags
@@ -244,7 +279,7 @@ resource "aws_iam_policy" "tenant_baseline" {
       # emitted when there is something to scope it to. An Allow with an empty
       # Resource list is not valid IAM, and an Allow with Resource=["*"] is the
       # opposite of what an empty allowlist asks for.
-      length(local.bedrock_baseline_model_arns) == 0 ? [] : [
+      length(local.bedrock_baseline_model_arns) == 0 || var.enforce_bedrock_guardrail ? [] : [
         {
           Sid    = "BedrockInvoke"
           Effect = "Allow"
@@ -255,6 +290,25 @@ resource "aws_iam_policy" "tenant_baseline" {
             "bedrock:ConverseStream",
           ]
           Resource = local.bedrock_baseline_profile_arns
+        },
+      ],
+      # With the guardrail enforced, the same grant in place of the one above,
+      # only for a call naming one of the guardrail's numbered versions. A
+      # statement of its own shape, so in a conditional of its own.
+      length(local.bedrock_baseline_model_arns) == 0 || !var.enforce_bedrock_guardrail ? [] : [
+        {
+          Sid    = "BedrockInvoke"
+          Effect = "Allow"
+          Action = [
+            "bedrock:InvokeModel",
+            "bedrock:InvokeModelWithResponseStream",
+            "bedrock:Converse",
+            "bedrock:ConverseStream",
+          ]
+          Resource = local.bedrock_baseline_profile_arns
+          Condition = {
+            ArnLike = local.bedrock_guardrail_condition
+          }
         },
       ],
       # A statement of its own shape, so in a conditional of its own: one
@@ -274,9 +328,10 @@ resource "aws_iam_policy" "tenant_baseline" {
           ]
           Resource = local.bedrock_baseline_model_arns
           Condition = {
-            ArnLike = {
-              "bedrock:InferenceProfileArn" = local.bedrock_baseline_profile_arns
-            }
+            ArnLike = merge(
+              { "bedrock:InferenceProfileArn" = local.bedrock_baseline_profile_arns },
+              local.bedrock_guardrail_condition,
+            )
           }
         },
       ],
