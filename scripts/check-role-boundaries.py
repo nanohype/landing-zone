@@ -299,6 +299,10 @@ def bounded(expr: str | None, mod: Module) -> tuple[Sources | None, str]:
 
 # ---------------------------------------------------------------- registry roles
 
+FOR_KEYWORD = re.compile(r"for\s")
+IF_CLAUSE = re.compile(r"\sif\s")
+
+
 def arguments(body: str, base: int) -> dict[str, Item]:
     """The attributes at the top level of a block body, with offsets from base."""
     return {it.name: it for it in items(body, base) if it.kind == "attr"}
@@ -306,8 +310,9 @@ def arguments(body: str, base: int) -> dict[str, Item]:
 
 def object_entries(value: str, base: int = 0) -> dict[str, tuple[str, int]] | None:
     """Each entry of an object literal `{ k = {...} }`, as (its body, the body's offset),
-    where value starts at base; None if value is not such a literal."""
-    if not (value.startswith("{") and value.endswith("}")):
+    where value starts at base; None if value is not such a literal. A for-expression
+    is not one, whatever its braces hold: for_template reads it."""
+    if not (value.startswith("{") and value.endswith("}")) or FOR_KEYWORD.match(value[1:-1].strip()):
         return None
     out: dict[str, tuple[str, int]] = {}
     for it in items(value[1:-1], base + 1):
@@ -317,17 +322,45 @@ def object_entries(value: str, base: int = 0) -> dict[str, tuple[str, int]] | No
     return out
 
 
+def for_template(value: str) -> str | None:
+    """The body of the object literal that every entry of `{ for ... : k => { ... } }`
+    takes, or None if value is not such a for-expression. An `if` clause filters the
+    entries but changes none of them, so it is dropped. A grouping `...` is refused,
+    since its entries are lists, and so is an entry object built by a for-expression
+    of its own, whose attribute names are only known at plan."""
+    if not (value.startswith("{") and value.endswith("}")):
+        return None
+    inner = value[1:-1].strip()
+    if not FOR_KEYWORD.match(inner):
+        return None
+    _, *rest = split_top(inner, ":")
+    pair = split_top(":".join(rest), "=>")
+    if len(pair) != 2:
+        return None
+    template = unwrap(split_top(pair[1], IF_CLAUSE)[0])
+    if not (template.startswith("{") and template.endswith("}")):
+        return None
+    body = template[1:-1]
+    return None if FOR_KEYWORD.match(body.strip()) else body
+
+
 def is_set(values: dict[str, str], path: str) -> bool | None:
-    """Whether a call sets path to something that switches a role on; None if unreadable."""
+    """Whether a call sets path to something that switches a role on; None if unreadable.
+
+    A map path (`instances.*.monitoring_interval`) reads an object literal entry by
+    entry, or a for-expression through the one object every entry takes."""
     if ".*." not in path:
         return path in values and values[path] not in UNSET
     head, attr = path.split(".*.", 1)
     if head not in values:
         return False
     entries = object_entries(values[head])
-    if entries is None:
+    if entries is not None:
+        return any(attrs(body).get(attr, "null") not in UNSET for body, _ in entries.values())
+    template = for_template(unwrap(values[head]))
+    if template is None:
         return None
-    return any(attrs(body).get(attr, "null") not in UNSET for body, _ in entries.values())
+    return attrs(template).get(attr, "null") not in UNSET
 
 
 def registry_sites(call_name: str, body: str, base: int, key: str) -> list[tuple[str, str | None, int]]:
@@ -671,6 +704,38 @@ CASES: list[tuple[str, dict[str, str], int, str]] = [
     ("an aurora cluster whose monitoring interval is zero creates no role",
      tree(call("terraform-aws-modules/rds-aurora/aws", "  cluster_monitoring_interval = 0\n")), 0,
      "carries a permissions boundary"),
+    ("an aurora instance map built by a for-expression, with no enhanced monitoring, creates no role",
+     tree(call("terraform-aws-modules/rds-aurora/aws",
+               "  instances = {\n    for key, zone in var.zones :\n"
+               "    key => { availability_zone = zone }\n  }\n")), 0,
+     "carries a permissions boundary"),
+    ("an aurora instance map built by a for-expression that switches enhanced monitoring on",
+     tree(call("terraform-aws-modules/rds-aurora/aws",
+               "  instances = { for key, zone in var.zones : key => { monitoring_interval = 30 } }\n")), 1,
+     "the enhanced-monitoring role"),
+    ("an aurora instance map whose for-expression filters, and still switches monitoring on",
+     tree(call("terraform-aws-modules/rds-aurora/aws",
+               "  instances = { for key, zone in var.zones : key => { monitoring_interval = 30 } if zone != \"\" }\n")),
+     1, "the enhanced-monitoring role"),
+    ("an aurora instance map whose for-expression entries are not object literals",
+     tree(call("terraform-aws-modules/rds-aurora/aws",
+               "  instances = { for key, spec in var.instances : key => spec }\n")), 1, "cannot be read"),
+    ("an aurora instance map whose for-expression groups its entries",
+     tree(call("terraform-aws-modules/rds-aurora/aws",
+               "  instances = { for key, zone in var.zones : key => { availability_zone = zone }... }\n")), 1,
+     "cannot be read"),
+    ("an aurora instance map whose entries are objects built by for-expressions of their own",
+     tree(call("terraform-aws-modules/rds-aurora/aws",
+               "  instances = { for key, spec in var.instances : key => { for name, value in spec : name => value } }\n")),
+     1, "cannot be read"),
+    ("an aurora instance map that is an object but no for-expression",
+     tree(call("terraform-aws-modules/rds-aurora/aws", "  instances = { one = var.one }\n")), 1,
+     "cannot be read"),
+    ("an aurora instance map whose for-expression has no key arrow",
+     tree(call("terraform-aws-modules/rds-aurora/aws", "  instances = { for zone in var.zones : zone }\n")), 1,
+     "cannot be read"),
+    ("an aurora instance map read from a variable",
+     tree(call("terraform-aws-modules/rds-aurora/aws", "  instances = var.instances\n")), 1, "cannot be read"),
     ("a vpc flow-log role, unbounded",
      tree(call("terraform-aws-modules/vpc/aws", "  enable_flow_log = true\n"
                                                  "  create_flow_log_cloudwatch_iam_role = true\n")), 1,

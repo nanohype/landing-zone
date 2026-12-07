@@ -1,6 +1,6 @@
-# The instances an Aurora cluster runs, for the rds-aurora module's `instances`
-# input: its first instance, "one", and one reader per replica asked for,
-# "reader-1" onwards.
+# The zone of each instance an Aurora cluster runs: its first instance, "one",
+# and one reader per replica asked for, "reader-1" onwards. The caller builds
+# the rds-aurora module's `instances` input from them.
 #
 # A reader is a failover target for the loss of the writer's zone only if it is
 # in another zone, and AWS puts an instance created with no zone in a random one,

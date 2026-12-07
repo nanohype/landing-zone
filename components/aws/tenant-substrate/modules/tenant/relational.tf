@@ -75,7 +75,10 @@ module "relational" {
   # zone and a failover promotes it in about half a minute instead of waiting for
   # Aurora to replace the instance. A failover can promote a reader; the names
   # record each instance's role at creation.
-  instances = module.relational_instances[each.key].instances
+  instances = {
+    for key, zone in module.relational_instances[each.key].availability_zones :
+    key => { availability_zone = zone }
+  }
 
   backup_retention_period = each.value.relational.backup_retention_days
 

@@ -34,8 +34,8 @@ run "a_cluster_with_no_readers_plans_as_before_and_reads_nothing" {
   }
 
   assert {
-    condition     = output.instances == { one = { availability_zone = tostring(null) } }
-    error_message = "A cluster with no readers must pass rds-aurora one instance with no zone, as it did before readers existed: a zone given to an existing writer forces its replacement."
+    condition     = output.availability_zones == { one = tostring(null) }
+    error_message = "A cluster with no readers must give rds-aurora one instance with no zone, as it did before readers existed: a zone given to an existing writer forces its replacement."
   }
 
   assert {
@@ -54,11 +54,6 @@ run "a_new_cluster_spreads_its_instances_in_zone_order" {
   assert {
     condition     = output.availability_zones == { one = "us-east-1a", "reader-1" = "us-east-1b", "reader-2" = "us-east-1c" }
     error_message = "A new cluster's instances must take distinct zones in zone order, got ${jsonencode(output.availability_zones)}."
-  }
-
-  assert {
-    condition     = output.instances["reader-1"].availability_zone == "us-east-1b"
-    error_message = "The instances map rds-aurora reads must carry the same zones."
   }
 }
 

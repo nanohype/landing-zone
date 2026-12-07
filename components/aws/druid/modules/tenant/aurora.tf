@@ -94,7 +94,10 @@ module "aurora" {
   # zone and a failover promotes it in about half a minute instead of waiting for
   # Aurora to replace the instance. A failover can promote a reader; the names
   # record each instance's role at creation.
-  instances = module.aurora_instances.instances
+  instances = {
+    for key, zone in module.aurora_instances.availability_zones :
+    key => { availability_zone = zone }
+  }
 
   backup_retention_period = var.tenant_config.rds_backup_days
 
