@@ -1059,7 +1059,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install mypy==2.4.1 types-PyYAML==6.0.12.20261122 coverage==7.17.4
+      # One package per pip install: Renovate's pip pattern starts at
+      # `pip install` and so reaches only the first package after it.
+      - run: |
+          pip install mypy==2.4.1
+          pip install types-PyYAML==6.0.12.20261122
+          pip install coverage==7.18.0
       - run: mypy
 
   # A Deny whose Condition can never be satisfied is not a guardrail. IAM ANDs every

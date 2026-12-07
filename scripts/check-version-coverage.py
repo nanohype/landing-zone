@@ -31,6 +31,11 @@ survives:
      executable, and it is the half that catches a pin added to a file the
      coverage story had already written off.
 
+A pin is one version, not one line. A pip line installing three packages carries
+three pins, and a manager whose pattern starts at `pip install` reaches only the
+first, so each pip pin counts as watched only when a manager captures exactly its
+version as the value Renovate rewrites.
+
 A pin that genuinely must not be updated automatically is waived inline with the
 reason:
 
@@ -46,6 +51,8 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
+from typing import Protocol
 
 from _hcl import blank_comments as blank_comment_bodies
 from pathlib import Path
@@ -58,7 +65,35 @@ WAIVER = re.compile(r"#\s*renovate-ok:\s*\S")
 # Attribute names that carry a version an upstream can retire. Curated rather
 # than inferred: a bare "version-shaped string" matcher reports every CIDR,
 # timeout and ACU setting in the tree, and a gate that cries wolf is turned off.
-PIN_PATTERNS = [
+class _Finder(Protocol):
+    def finditer(self, string: str) -> Iterator[re.Match[str]]: ...
+
+
+class EveryPipPin:
+    """Every `name==version` a `pip install` names, each its own pin.
+
+    A pattern anchored at `pip install` matches once per install, at its first
+    package. Renovate's pip manager is such a pattern, and so was this gate's, so
+    `pip install mypy==1.0.0 coverage==7.0.0` showed one pin, watched, and carried
+    a second one nothing read. This yields one match per package, up to the end of
+    the shell command, with the version as its own group so the coverage check can
+    ask whether a manager captures exactly that version.
+    """
+
+    _install = re.compile(r"pip install\s+(?:-[-\w]+\s+)*")
+    _pin = re.compile(r"(?P<name>[A-Za-z0-9._-]+)==(?P<version>\d+(?:\.\d+)+)")
+    # Where one shell command ends and the next begins, on the same line.
+    _command_end = re.compile(r"[;&|\n]")
+
+    def finditer(self, string: str) -> Iterator[re.Match[str]]:
+        for install in self._install.finditer(string):
+            end = self._command_end.search(string, install.end())
+            yield from self._pin.finditer(
+                string, install.end(), end.start() if end else len(string)
+            )
+
+
+PIN_PATTERNS: list[tuple[str, re.Pattern[str], _Finder]] = [
     # (what it is, where it can appear, how it looks)
     #
     # Leading whitespace is [ \t]* rather than \s*, which is load-bearing against
@@ -86,7 +121,7 @@ PIN_PATTERNS = [
     (
         "pip pin",
         re.compile(r"^\.github/workflows/"),
-        re.compile(r"pip install\s+(?:-[-\w]+\s+)*[a-zA-Z0-9._-]+==\d+\.\d+"),
+        EveryPipPin(),
     ),
     (
         # An UNPINNED install is strictly worse than an unwatched pin and was
@@ -224,6 +259,20 @@ def custom_managers() -> list[tuple[list[re.Pattern[str]], list[re.Pattern[str]]
     return out
 
 
+def captures_version(pattern: re.Pattern[str], line: str, span: tuple[int, int]) -> bool:
+    """Whether a manager's pattern, applied to the line as Renovate applies it,
+    captures exactly this version as the currentValue it rewrites.
+
+    A match elsewhere on the line watches a different pin. A capture of part of the
+    version (`6.0.12` of `6.0.12.20261122`) is worse than none: Renovate would
+    rewrite that part and leave the rest, producing a version that does not exist.
+    """
+    for m in pattern.finditer(line):
+        if "currentValue" in m.re.groupindex and m.span("currentValue") == span:
+            return True
+    return False
+
+
 def main() -> int:
     files = tracked()
     if len(files) < 100:
@@ -294,17 +343,29 @@ def main() -> int:
                 line = text.splitlines()[line_no - 1]
                 if WAIVER.search(line):
                     continue
-                hits.append((kind, line_no, line.strip()))
+                # A pin that names its version is covered only by a manager that
+                # captures exactly that version (see captures_version).
+                version_span = None
+                if "version" in m.re.groupindex:
+                    line_start = code.rfind("\n", 0, m.start()) + 1
+                    version_span = (
+                        m.start("version") - line_start,
+                        m.end("version") - line_start,
+                    )
+                # Name the pin itself when there can be several on one line.
+                label = f"{kind} {m.group(0)}" if version_span else kind
+                hits.append((label, line_no, line, version_span))
 
         # Half two: a file asserted to carry no version must actually carry none.
         if rel in ASSERTED_NO_VERSION and hits:
             broken_assertions.append(
                 f"  {rel}: asserted to carry no version ({ASSERTED_NO_VERSION[rel]}), "
-                f"but line {hits[0][1]} does: {hits[0][2]}"
+                f"but line {hits[0][1]} does: {hits[0][2].strip()}"
             )
             continue
 
-        for kind, line_no, line in hits:
+        for kind, line_no, raw, version_span in hits:
+            line = raw.strip()
             # Coverage is decided PER PIN, against the line the pin is on — not
             # per file. Asking whether any manager matches somewhere in the file
             # is the wrong question and it answers yes for the wrong reason: one
@@ -314,7 +375,11 @@ def main() -> int:
             for file_pats, strings, _desc in managers:
                 if not any(fp.search(rel) for fp in file_pats):
                     continue
-                if any(s.search(line) for s in strings):
+                if version_span is None:
+                    hit = any(s.search(line) for s in strings)
+                else:
+                    hit = any(captures_version(s, raw, version_span) for s in strings)
+                if hit:
                     covered = True
                     manager_hits[_desc] += 1
                     break
