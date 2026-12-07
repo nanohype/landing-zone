@@ -567,3 +567,144 @@ run "three_day_window_is_rendered_as_consecutive_daily_evaluations" {
     error_message = "the 3d window must require 3 of 3 daily datapoints — with datapoints_to_alarm below evaluation_periods it fires on a single bad day, which is a different and much noisier alert than the standard's"
   }
 }
+
+# The paging parameter: the critical and warning topics subscribe the URL it holds
+# over HTTPS, the endpoint confirming its own subscription, and info subscribes
+# nothing. The topics get distinct ARNs so a subscription on the wrong tier shows.
+run "paging_parameter_subscribes_the_critical_and_warning_topics" {
+  command = plan
+
+  variables {
+    paging_endpoint_parameter = "/eks-agent-platform/production/alerts/pager_url"
+  }
+
+  override_resource {
+    target = aws_sns_topic.critical[0]
+    values = {
+      arn = "arn:aws:sns:us-east-1:123456789012:development-platform-alerts-critical"
+    }
+  }
+
+  override_resource {
+    target = aws_sns_topic.warning[0]
+    values = {
+      arn = "arn:aws:sns:us-east-1:123456789012:development-platform-alerts-warning"
+    }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.paging_endpoint[0]
+    values = {
+      type  = "String"
+      value = "https://events.example.com/integration/abc123/enqueue"
+    }
+  }
+
+  assert {
+    condition     = toset(keys(aws_sns_topic_subscription.paging)) == toset(["critical", "warning"])
+    error_message = "the paging endpoint must subscribe exactly the critical and warning topics; info pages no one"
+  }
+
+  assert {
+    condition = (
+      aws_sns_topic_subscription.paging["critical"].topic_arn == aws_sns_topic.critical[0].arn
+      && aws_sns_topic_subscription.paging["warning"].topic_arn == aws_sns_topic.warning[0].arn
+    )
+    error_message = "each paging subscription must sit on its own tier's topic"
+  }
+
+  assert {
+    condition = alltrue([
+      for s in aws_sns_topic_subscription.paging :
+      s.protocol == "https" && s.endpoint_auto_confirms
+    ])
+    error_message = "the paging subscriptions must be HTTPS and wait for the endpoint's own confirmation, or an endpoint that never confirms leaves a pending subscription that delivers nothing"
+  }
+
+  assert {
+    condition = alltrue([
+      for s in aws_sns_topic_subscription.paging :
+      s.endpoint == "https://events.example.com/integration/abc123/enqueue"
+    ])
+    error_message = "the paging subscriptions must deliver to the URL the parameter holds"
+  }
+}
+
+# No parameter named, no paging subscription and no parameter read: a development
+# leaf plans without the account holding one.
+run "no_paging_parameter_subscribes_nothing" {
+  command = plan
+
+  assert {
+    condition     = length(aws_sns_topic_subscription.paging) == 0 && length(data.aws_ssm_parameter.paging_endpoint) == 0
+    error_message = "with no paging_endpoint_parameter, nothing may be read or subscribed"
+  }
+}
+
+# SNS pages over HTTPS only. A parameter holding anything else fails the plan rather
+# than the subscription.
+run "paging_parameter_refuses_a_url_that_is_not_https" {
+  command = plan
+
+  variables {
+    paging_endpoint_parameter = "/eks-agent-platform/production/alerts/pager_url"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.paging_endpoint[0]
+    values = {
+      type  = "String"
+      value = "http://events.example.com/integration/abc123/enqueue"
+    }
+  }
+
+  expect_failures = [data.aws_ssm_parameter.paging_endpoint]
+}
+
+# A SecureString needs kms:Decrypt, which the read-only plan and drift roles lack:
+# the deploy role would plan it and drift would not, so the plan refuses it.
+run "paging_parameter_refuses_a_securestring" {
+  command = plan
+
+  variables {
+    paging_endpoint_parameter = "/eks-agent-platform/production/alerts/pager_url"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.paging_endpoint[0]
+    values = {
+      type  = "SecureString"
+      value = "https://events.example.com/integration/abc123/enqueue"
+    }
+  }
+
+  expect_failures = [data.aws_ssm_parameter.paging_endpoint]
+}
+
+run "paging_parameter_must_be_a_parameter_name" {
+  command = plan
+
+  variables {
+    paging_endpoint_parameter = "https://events.example.com/integration/abc123/enqueue"
+  }
+
+  expect_failures = [var.paging_endpoint_parameter]
+}
+
+# In adopt mode the topics are shared-observability's: a paging parameter here would
+# subscribe nothing, so it is refused rather than accepted and ignored.
+run "adopt_mode_rejects_a_paging_parameter" {
+  command = plan
+
+  variables {
+    observability_mode = "adopt"
+    adopt_topic_arns = {
+      critical = "arn:aws:sns:us-east-1:777777777777:platform-fleet-alerts-critical"
+      warning  = "arn:aws:sns:us-east-1:777777777777:platform-fleet-alerts-warning"
+      info     = "arn:aws:sns:us-east-1:777777777777:platform-fleet-alerts-info"
+    }
+    paging_endpoint_parameter = "/eks-agent-platform/production/alerts/pager_url"
+  }
+
+  expect_failures = [var.paging_endpoint_parameter]
+}

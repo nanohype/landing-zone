@@ -441,14 +441,14 @@ Only the two composite alarms notify. Each one ORs a set of child alarms that ca
 
 Which topics those are depends on the leaf's `observability_mode`:
 
-- **`create`**, the default: this account's `<cluster>-alerts-critical`, `<cluster>-alerts-warning` and `<cluster>-alerts-info`, encrypted with the `alias/<cluster>-alerts` key. Their ARNs are the `sns_topic_arns` output and the SSM parameters `/eks-agent-platform/<cluster>/observability/alerts_<severity>_topic_arn`. The critical and warning topics email each address in the leaf's `alert_email_endpoints`, the only subscription the component makes, so a leaf that lists none notifies nobody.
+- **`create`**, the default: this account's `<cluster>-alerts-critical`, `<cluster>-alerts-warning` and `<cluster>-alerts-info`, encrypted with the `alias/<cluster>-alerts` key. Their ARNs are the `sns_topic_arns` output and the SSM parameters `/eks-agent-platform/<cluster>/observability/alerts_<severity>_topic_arn`. The critical and warning topics page the integration URL in the account's `/eks-agent-platform/<env>/alerts/pager_url` parameter where the leaf names it in `paging_endpoint_parameter`, as staging and production do, and email each address in `alert_email_endpoints`. A leaf that names neither notifies nobody.
 - **`adopt`**: the central topics `shared-observability` owns, passed in as `adopt_topic_arns`. Their subscriptions belong to that component.
 
 Prometheus alerts land on the same three topics. Where a leaf turns on `managed-monitoring`'s `amp_alert_rules_enabled` (staging and production), the AMP Alertmanager publishes each alert to the topic its `severity` label names: `warning` to the warning topic, `info` to the info topic, and every other alert to the critical topic, an unlabelled one included.
 
 ### Escalation
 
-A page is a message on the critical topic and a ticket is a message on the warning topic. Whoever subscribes to those topics receives them. This repository names no pager, rota or ticket queue: routing the critical and warning topics to one is the owner's to set up.
+A page is a message on the critical topic and a ticket is a message on the warning topic. In staging and production both reach the paging service whose integration URL the account's `/eks-agent-platform/<env>/alerts/pager_url` parameter holds ([Alert recipients](operations.md#alert-recipients)). Each message names the topic it came from, so the service can page on one and open a ticket on the other. This repository names no pager, rota or ticket queue: which service that URL belongs to, and whom it pages, is the owner's to set up.
 
 ### Dashboard
 

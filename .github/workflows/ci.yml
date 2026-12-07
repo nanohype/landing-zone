@@ -889,6 +889,26 @@ jobs:
           python-version: "3.12"
       - run: python3 scripts/check-backup-coverage.py
 
+  # An SNS topic with no subscription takes every publish and delivers it nowhere,
+  # and nothing in AWS reports that; a budget threshold with no recipient is refused
+  # only at apply. The recipients live in each account's SSM parameter store, out of
+  # this public repository, so what the tree holds is that every production leaf
+  # names them: a named parameter that is missing fails the plan, an unnamed one
+  # fails nothing.
+  production-alert-recipients:
+    name: Every Production Alert Has A Recipient
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: python3 scripts/check-production-alert-recipients.py
+      - run: python3 scripts/check-production-alert-recipients.py --self-test
+
   # A job with no timeout-minutes inherits GitHub's 360-minute default, which is a
   # six-hour bill for a job that stopped making progress. On drift.yml's weekday
   # schedule a hung run is still holding a runner when the next one starts, so the
@@ -1616,6 +1636,7 @@ jobs:
         version-coverage,
         workflow-budgets,
         backup-coverage,
+        production-alert-recipients,
         named-paths,
         network-deadlines,
         fleet-ceiling-parity,

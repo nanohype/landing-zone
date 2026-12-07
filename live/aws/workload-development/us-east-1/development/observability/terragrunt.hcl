@@ -7,6 +7,9 @@ include "envcommon" {
   merge_strategy = "deep"
 }
 
+# No paging_endpoint_parameter: nothing publishes to these topics here. The
+# cluster alarms are off, and managed-monitoring routes Alertmanager to the
+# topics in staging and production only.
 inputs = {
   enable_cluster_alarms = false
   enable_dashboard      = true

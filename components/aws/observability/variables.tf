@@ -153,3 +153,19 @@ variable "slo_availability_objective" {
     error_message = "slo_availability_objective below 0.99 leaves a budget so wide the burn-rate alarms cannot practically fire — an SLO that never alerts is a dashboard, not an objective."
   }
 }
+
+variable "paging_endpoint_parameter" {
+  description = "Name of an SSM String parameter in this account holding the paging service's HTTPS integration URL. Set, the critical and warning topics subscribe it over HTTPS, so their alerts reach the on-call; info reaches no one. The URL stays out of this public repository: the owner writes it once per account (docs/operations.md, Alert recipients), and a plan fails while it is missing. A String rather than a SecureString, so the read-only plan and drift roles can read it without kms:Decrypt; the subscription holds the URL in state and in SNS either way. Empty subscribes nothing. Create mode only: in adopt mode the topics are shared-observability's, and the parameter is named there."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.paging_endpoint_parameter == "" || can(regex("^(/[A-Za-z0-9_.-]+)+$", var.paging_endpoint_parameter))
+    error_message = "paging_endpoint_parameter must be an SSM parameter name: a path starting with /."
+  }
+
+  validation {
+    condition     = var.observability_mode == "create" || var.paging_endpoint_parameter == ""
+    error_message = "paging_endpoint_parameter subscribes the topics only create mode builds. In adopt mode name it on shared-observability, which owns the central topics."
+  }
+}
