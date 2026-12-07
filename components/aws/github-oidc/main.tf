@@ -46,11 +46,12 @@ locals {
 }
 
 ################################################################################
-# Permissions boundary — the ceiling on the deploy and plan roles
+# Permissions boundary — the ceiling on every role this component creates
 #
-# Created when create_permissions_boundary is set, and then attached to BOTH the
-# deploy role and the plan role (as permissions_boundary_arn is when supplied
-# instead). It grants nothing: the first statement allows everything, so the
+# Created when create_permissions_boundary is set, and then attached to the
+# deploy role, the plan role and the ECR Public pull role (as
+# permissions_boundary_arn is when supplied instead; an ECR Public pull leaf
+# supplies the github-oidc leaf's boundary that way). It grants nothing: the first statement allows everything, so the
 # managed policies attached to each role (AdministratorAccess on a deploy role,
 # ReadOnlyAccess on the plan role) stay the effective grant. What it adds is a
 # set of denies that hold whatever is attached to the role, because an identity
@@ -143,9 +144,9 @@ locals {
   # depends_on on each role orders the policy's creation first.
   created_boundary_arn = var.create_permissions_boundary ? "arn:${local.boundary_partition}:iam::${local.boundary_account}:policy/${var.permissions_boundary_name}" : null
 
-  # What the deploy and plan roles carry: the boundary this component creates, the
-  # one supplied in permissions_boundary_arn (the two are mutually exclusive), or
-  # none.
+  # What every role this component creates carries: the boundary this component
+  # creates, the one supplied in permissions_boundary_arn (the two are mutually
+  # exclusive), or none.
   permissions_boundary_arn = var.create_permissions_boundary ? local.created_boundary_arn : (var.permissions_boundary_arn != "" ? var.permissions_boundary_arn : null)
 
   # The roles this leaf creates, by ARN. The tag-keyed statement below also
@@ -526,8 +527,11 @@ resource "aws_iam_role_policy_attachment" "plan" {
 # holds because of what the role can do: its only permissions mint an ECR Public
 # authorization token, and that token reads public repositories — data any
 # anonymous client can already read. A pull request that obtains it gains a
-# quota, never access. The role carries no managed policy and no permissions
-# boundary input, so nothing attached later can widen it from this component.
+# quota, never access. The role carries no managed policy, so nothing this
+# component attaches later can widen it. It carries the component's permissions
+# boundary, as the deploy and plan roles do: a boundary only narrows a role, and
+# this one keeps a policy attached to it outside this component under the same
+# denies.
 #
 # GitHub issues no OIDC token to a workflow running for a pull request from a
 # fork, so fork pull requests never reach this trust; those jobs pull
@@ -591,6 +595,7 @@ resource "aws_iam_role" "ecr_public_pull" {
   name                 = var.ecr_public_pull_role_name
   assume_role_policy   = data.aws_iam_policy_document.ecr_public_pull_trust[0].json
   max_session_duration = var.max_session_duration
+  permissions_boundary = local.permissions_boundary_arn
   description          = "GitHub Actions ECR Public pull role, trust scoped to ${join(", ", local.ecr_public_pull_subjects)}"
   tags                 = local.tags
 }

@@ -241,6 +241,44 @@ run "rejects_single_az_coverage" {
   expect_failures = [terraform_data.az_coverage]
 }
 
+# ── permissions boundary: every tenant workload identity carries the caller's boundary ──
+#
+# None by default: an unset input reaches IAM as no boundary, never as an empty string. A
+# value that is not a policy ARN is refused at plan rather than by IAM at apply. The count
+# pins every identity the tenant creates (worker, orchestrator and connector), so one that
+# stops reporting cannot pass by omission.
+run "workload_identities_carry_no_boundary_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(module.tenant["t1"].permissions_boundaries) == 3 && alltrue([for id, b in module.tenant["t1"].permissions_boundaries : b == null])
+    error_message = "with permissions_boundary_arn unset, none of the tenant's three workload identities may carry a boundary"
+  }
+}
+
+run "workload_identities_carry_the_boundary_they_are_given" {
+  command = plan
+
+  variables {
+    permissions_boundary_arn = "arn:aws:iam::123456789012:policy/platform-boundary"
+  }
+
+  assert {
+    condition     = length(module.tenant["t1"].permissions_boundaries) == 3 && alltrue([for id, b in module.tenant["t1"].permissions_boundaries : b == "arn:aws:iam::123456789012:policy/platform-boundary"])
+    error_message = "every one of the tenant's three workload identities must carry the permissions boundary it is given"
+  }
+}
+
+run "a_boundary_that_is_not_a_policy_arn_is_refused" {
+  command = plan
+
+  variables {
+    permissions_boundary_arn = "platform-boundary"
+  }
+
+  expect_failures = [var.permissions_boundary_arn]
+}
+
 # ── tenant roles: Batch and CloudWatch Logs held to the tenant ─────────────────
 #
 # These runs test the tenant module directly, where the roles live. Every role's

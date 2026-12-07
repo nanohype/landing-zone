@@ -377,12 +377,12 @@ def self_test() -> int:
         except FloorsError as e:
             if says not in str(e):
                 failures.append(f"[{name}] refused saying {e}, not {says!r}")
-    for name, got, held, says in VERDICTS:
+    for name, got, held, verdict in VERDICTS:
         found = findings(TRACKED, got, Floor(75, 60), held)
-        if says is None and found:
+        if verdict is None and found:
             failures.append(f"[{name}] reported {found}")
-        if says is not None and not any(says in f for f in found):
-            failures.append(f"[{name}] reported {found}, nothing saying {says!r}")
+        if verdict is not None and not any(verdict in f for f in found):
+            failures.append(f"[{name}] reported {found}, nothing saying {verdict!r}")
     with contextlib.redirect_stdout(io.StringIO()):
         failed = run_all(ROOT, [("passes", [sys.executable, "-c", "pass"]),
                                 ("fails", [sys.executable, "-c", "raise SystemExit(3)"])])

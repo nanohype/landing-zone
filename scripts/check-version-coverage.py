@@ -167,7 +167,7 @@ def tracked() -> list[str]:
     ).stdout.split()
 
 
-def custom_managers() -> list[tuple[re.Pattern, list[re.Pattern], str]]:
+def custom_managers() -> list[tuple[list[re.Pattern[str]], list[re.Pattern[str]], str]]:
     """Renovate's customManagers, compiled the way Renovate applies them.
 
     Reading the real config rather than restating it is the point: a manager

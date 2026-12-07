@@ -112,7 +112,8 @@ module "worker_irsa" {
     },
   ]
 
-  tags = local.tenant_tags
+  permissions_boundary = var.permissions_boundary
+  tags                 = local.tenant_tags
 }
 
 ################################################################################
@@ -164,7 +165,8 @@ module "orchestrator_irsa" {
     ],
   )
 
-  tags = local.tenant_tags
+  permissions_boundary = var.permissions_boundary
+  tags                 = local.tenant_tags
 }
 
 ################################################################################
@@ -230,5 +232,6 @@ module "connector_irsa" {
     ],
   )
 
-  tags = local.tenant_tags
+  permissions_boundary = var.permissions_boundary
+  tags                 = local.tenant_tags
 }

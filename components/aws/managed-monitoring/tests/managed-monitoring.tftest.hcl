@@ -188,12 +188,11 @@ run "cluster_name_too_long_for_the_longest_role_is_refused" {
 }
 
 # Every role this component creates carries the caller's permissions boundary,
-# and none by default: the two it declares itself, asserted here, and the two
-# workload identities, which receive the same local and whose module applies it
-# (modules/aws/workload-identity's own suite). An unset input reaches IAM as no
-# boundary, never as an empty string; a value that is not a policy ARN is
-# refused at plan. The Alertmanager role exists only with alert rules enabled,
-# which in turn needs a topic.
+# and none by default: the two it declares itself, and the two workload
+# identities, read from the boundary workload-identity reports for its role. An
+# unset input reaches IAM as no boundary, never as an empty string; a value that
+# is not a policy ARN is refused at plan. The Alertmanager role exists only with
+# alert rules enabled, which in turn needs a topic.
 run "roles_carry_no_boundary_by_default" {
   command = plan
 
@@ -203,8 +202,8 @@ run "roles_carry_no_boundary_by_default" {
   }
 
   assert {
-    condition     = local.permissions_boundary == null
-    error_message = "with permissions_boundary_arn unset, no role may carry a boundary"
+    condition     = module.otel_gateway_amp.permissions_boundary == null && module.grafana_token_rotator_irsa.permissions_boundary == null
+    error_message = "with permissions_boundary_arn unset, the OTel gateway's and the Grafana token rotator's workload identities must carry no boundary"
   }
 
   assert {
@@ -230,6 +229,11 @@ run "roles_carry_the_boundary_they_are_given" {
   assert {
     condition     = aws_iam_role.amp_alertmanager_sns[0].permissions_boundary == "arn:aws:iam::123456789012:policy/platform-boundary"
     error_message = "the Alertmanager SNS role must carry the permissions boundary it is given"
+  }
+
+  assert {
+    condition     = module.otel_gateway_amp.permissions_boundary == "arn:aws:iam::123456789012:policy/platform-boundary" && module.grafana_token_rotator_irsa.permissions_boundary == "arn:aws:iam::123456789012:policy/platform-boundary"
+    error_message = "the OTel gateway's and the Grafana token rotator's workload identities must carry the permissions boundary they are given"
   }
 }
 

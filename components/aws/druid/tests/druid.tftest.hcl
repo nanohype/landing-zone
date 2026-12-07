@@ -271,3 +271,41 @@ run "pod_identity_binds_the_service_accounts_the_chart_creates" {
     error_message = "a Pod Identity association names a ServiceAccount the druid chart does not create — it will attach to nothing and the pod will run on the node role"
   }
 }
+
+# ── permissions boundary: every tenant workload identity carries the caller's boundary ──
+#
+# None by default: an unset input reaches IAM as no boundary, never as an empty string. A
+# value that is not a policy ARN is refused at plan rather than by IAM at apply. The count
+# pins every identity the tenant creates (historical, ingestion, query and msk-client), so
+# one that stops reporting cannot pass by omission.
+run "workload_identities_carry_no_boundary_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(module.tenant["t1"].permissions_boundaries) == 4 && alltrue([for id, b in module.tenant["t1"].permissions_boundaries : b == null])
+    error_message = "with permissions_boundary_arn unset, none of the tenant's four workload identities may carry a boundary"
+  }
+}
+
+run "workload_identities_carry_the_boundary_they_are_given" {
+  command = plan
+
+  variables {
+    permissions_boundary_arn = "arn:aws:iam::123456789012:policy/platform-boundary"
+  }
+
+  assert {
+    condition     = length(module.tenant["t1"].permissions_boundaries) == 4 && alltrue([for id, b in module.tenant["t1"].permissions_boundaries : b == "arn:aws:iam::123456789012:policy/platform-boundary"])
+    error_message = "every one of the tenant's four workload identities must carry the permissions boundary it is given"
+  }
+}
+
+run "a_boundary_that_is_not_a_policy_arn_is_refused" {
+  command = plan
+
+  variables {
+    permissions_boundary_arn = "platform-boundary"
+  }
+
+  expect_failures = [var.permissions_boundary_arn]
+}

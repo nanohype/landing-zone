@@ -196,7 +196,7 @@ def bounded_input(doc, expr_text: str):
     toks = masking.tokenize(expr) if expr is not None else None
     r = masking.sole(toks, masking.refs(toks)) if toks else None
     got = masking.resolve(r) if r else None
-    if not (got and got[0] == "inputs" and got[1] and got[2] is None
+    if not (r and got and got[0] == "inputs" and got[1] and got[2] is None
             and len(r.path) == (3 if r.ctx == "github" else 1)):
         return "it is computed from something other than a single dispatch input"
     name = got[1]
@@ -260,7 +260,7 @@ def check(root: Path) -> Result:
     drift = None
     for path in paths:
         doc = load(path)
-        if not isinstance(doc, dict):
+        if not isinstance(doc, LDict):
             bad(path, 1, masking.parse_error(doc) if isinstance(doc, Exception)
                 else f"could not be parsed: {doc}")
             continue
@@ -270,7 +270,7 @@ def check(root: Path) -> Result:
 
         # 1. Another workflow: no drift environment, no computed name it cannot
         # bound, and no read of the role map anywhere.
-        jobs = doc.get("jobs") if isinstance(doc.get("jobs"), dict) else {}
+        jobs = j if isinstance(j := doc.get("jobs"), LDict) else LDict()
         for job_id, job in jobs.items():
             if not isinstance(job, LDict):
                 continue
@@ -304,7 +304,7 @@ def check(root: Path) -> Result:
 
     if drift is None:
         return res
-    jobs = drift.get("jobs") if isinstance(drift.get("jobs"), dict) else {}
+    jobs = j if isinstance(j := drift.get("jobs"), LDict) else LDict()
 
     # 2. drift.yml's triggers.
     on, res.triggers = triggers_of(drift)
