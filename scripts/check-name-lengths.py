@@ -88,7 +88,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
 from _hcl import _HEREDOC, _terminator, blank_comments
@@ -392,13 +392,10 @@ class Context:
     trail: tuple = ()                                       # the calls that reached this module
 
     def nested(self, **changes) -> Context:
-        values = dict(modules=self.modules, module=self.module, caller=self.caller,
-                      arguments=self.arguments, loops=dict(self.loops), each=self.each,
-                      depth=self.depth + 1, trail=self.trail)
-        values.update(changes)
-        if values["depth"] > 40:
+        ctx = replace(self, **{"loops": dict(self.loops), "depth": self.depth + 1, **changes})
+        if ctx.depth > 40:
             raise Unresolvable("the expression refers to itself")
-        return Context(**values)
+        return ctx
 
 
 @dataclass(frozen=True)
@@ -533,18 +530,26 @@ def resolve_any(expr: str, ctx: Context) -> object:
     return resolve_ref(expr, ctx)
 
 
+@dataclass
+class _Frame:
+    """One level of template_whole's scan: a string or an interpolation, and how
+    many brackets are open inside it."""
+    kind: str
+    brackets: int = 0
+
+
 def template_whole(expr: str) -> bool:
     """Whether `expr` is exactly one quoted template."""
-    i, stack = 1, [["str", 0]]
+    i, stack = 1, [_Frame("str")]
     while i < len(expr):
         c = expr[i]
-        kind = stack[-1][0]
+        kind = stack[-1].kind
         if kind == "str":
             if c == "\\":
                 i += 2
                 continue
             if expr.startswith("${", i):
-                stack.append(["code", 0])
+                stack.append(_Frame("code"))
                 i += 2
                 continue
             if c == '"':
@@ -553,12 +558,12 @@ def template_whole(expr: str) -> bool:
             i += 1
             continue
         if c == '"':
-            stack.append(["str", 0])
+            stack.append(_Frame("str"))
         elif c in "([{":
-            stack[-1][1] += 1
+            stack[-1].brackets += 1
         elif c in ")]}":
-            if stack[-1][1]:
-                stack[-1][1] -= 1
+            if stack[-1].brackets:
+                stack[-1].brackets -= 1
             else:
                 stack.pop()
         i += 1

@@ -178,6 +178,7 @@ validation.
 | enable\_flow\_logs | Enable VPC flow logs to CloudWatch for the egress hub (egress traffic visibility). | `bool` | `false` | no |
 | max\_azs | Maximum number of availability zones to spread the egress subnets across | `number` | `3` | no |
 | nat\_gateways | Number of NAT gateways for internet egress. Must be either 1 (a single shared NAT<br/>gateway — lowest cost, no per-AZ redundancy) or max\_azs (one NAT gateway per zone — full<br/>HA). An in-between count is not supported: the VPC module ties NAT-gateway count to<br/>subnet count, so it builds one shared NAT or one per AZ, never an arbitrary number. A<br/>central egress hub typically wants per-AZ NAT for HA. The value equals the number of NAT<br/>gateways actually deployed. | `number` | `1` | no |
+| permissions\_boundary\_arn | Permissions-boundary ARN attached to every IAM role this component creates: the flow-log delivery role, with enable\_flow\_logs. Empty (default) = no boundary. | `string` | `""` | no |
 | spoke\_supernet\_cidr | The org workload supernet every spoke VPC is drawn from — org-networking's IPAM<br/>top-level CIDR (10.0.0.0/8 by default). The egress hub adds a return route for this<br/>range (spoke\_supernet\_cidr -> TGW) to its public route tables so NAT-translated return<br/>traffic finds its way back to the originating spoke through the transit gateway. It also<br/>bounds the egress\_vpc\_cidr non-overlap check (see checks.tf). | `string` | `"10.0.0.0/8"` | no |
 | tags | Additional tags | `map(string)` | `{}` | no |
 

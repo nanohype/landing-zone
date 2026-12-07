@@ -268,7 +268,7 @@ STUCK = -1000  # the status outcome() reports for a run it had to stop
 # Starts a grandchild that sleeps, writes its pid where the case says, then sleeps.
 # The grandchild's standard streams are /dev/null: holding the case's output pipe,
 # it would keep the case waiting for end-of-file however early deadline.py exited.
-SPAWN = ("import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', "
+SPAWN = ("import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-S', '-c', "
          "'import time; time.sleep(30)'], stdin=subprocess.DEVNULL, "
          "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
          "open(sys.argv[1], 'w').write(str(p.pid)); time.sleep(30)")
@@ -276,7 +276,15 @@ FAST = 15.0  # seconds; a case that should end at its deadline ends well inside 
 
 
 def py(code: str, *args: str) -> list[str]:
-    return [sys.executable, "-c", code, *args]
+    """A planted command: Python running code, started with -S.
+
+    -S skips the site module, so no .pth hook runs inside the command. Under
+    scripts/gate-coverage.py one does: coverage's subprocess patch starts each
+    Python child through a .pth line that imports coverage inside a bare
+    `except:`. A SIGINT a case sends while that import runs is raised there as
+    KeyboardInterrupt and swallowed, and the command sleeps its full 30 seconds.
+    A case's command is a fixture, not code under measurement."""
+    return [sys.executable, "-S", "-c", code, *args]
 
 
 def cases(tmp: str) -> list[tuple[str, list[str], int, str]]:

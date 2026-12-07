@@ -88,7 +88,8 @@ module "historical_irsa" {
     },
   ]
 
-  tags = local.tenant_tags
+  permissions_boundary = var.permissions_boundary
+  tags                 = local.tenant_tags
 }
 
 # Ingestion role (read/write S3 + MSK)
@@ -114,7 +115,8 @@ module "ingestion_irsa" {
     },
   ] : [])
 
-  tags = local.tenant_tags
+  permissions_boundary = var.permissions_boundary
+  tags                 = local.tenant_tags
 }
 
 # Query role (read S3 + write MSQ results)
@@ -128,7 +130,8 @@ module "query_irsa" {
 
   policy_statements = local.s3_policy_statements
 
-  tags = local.tenant_tags
+  permissions_boundary = var.permissions_boundary
+  tags                 = local.tenant_tags
 }
 
 # MSK client role (conditional)
@@ -158,5 +161,6 @@ module "msk_client_irsa" {
     },
   ]
 
-  tags = local.tenant_tags
+  permissions_boundary = var.permissions_boundary
+  tags                 = local.tenant_tags
 }

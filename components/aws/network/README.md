@@ -132,8 +132,8 @@ Every input and output, with its type, default and description, is listed under
 Create-mode levers reject `adopt` mode and vice-versa — a field from the wrong side is a
 contradiction, rejected at variable validation, not silently ignored. That holds for
 `vpc_cidr`, `ipam_pool_id`, `ipam_netmask_length` (transitively, via `ipam_pool_id`),
-`availability_zone_ids`, `nat_gateways`, `enable_flow_logs`, `transit_gateway_id` and
-`centralized_egress`, and for every `adopt_*` input under `create`.
+`availability_zone_ids`, `nat_gateways`, `enable_flow_logs`, `permissions_boundary_arn`,
+`transit_gateway_id` and `centralized_egress`, and for every `adopt_*` input under `create`.
 
 Three inputs are the stated exception, because a guard that cannot exist is worse promised
 than admitted: `enable_s3_gateway_endpoint`, `enable_interface_endpoints` and
@@ -178,6 +178,7 @@ guard, and the in-between `nat_gateways` rejection.
 | max\_azs | Maximum number of availability zones to use | `number` | `3` | no |
 | nat\_gateways | Number of NAT gateways for local egress. Must be either 1 (a single shared NAT gateway —<br/>lowest cost, no per-AZ redundancy) or max\_azs (one NAT gateway per zone — full HA). An<br/>in-between count is not supported: the VPC module ties NAT-gateway count to subnet count,<br/>so it builds one shared NAT or one per AZ, never an arbitrary number. Ignored under<br/>centralized\_egress (0 NAT gateways). The value equals the number of NAT gateways actually<br/>deployed. | `number` | `1` | no |
 | network\_mode | create — this component owns a VPC: it builds the VPC, subnets, endpoints, egress,<br/>and the ELB role tags (the default).<br/><br/>adopt — this component participates in a VPC it does not own (a shared VPC in the<br/>same account, or one shared cross-account via AWS RAM). It builds nothing: it<br/>resolves vpc\_id / subnets / CIDR / AZs from the adopt\_* inputs and re-exports them<br/>through the same outputs, so a consuming cluster wires against one interface either<br/>way. The owner (a shared-network account) runs the VPC, the endpoints, and the<br/>subnet tagging. | `string` | `"create"` | no |
+| permissions\_boundary\_arn | Permissions-boundary ARN attached to every IAM role this component creates: the flow-log delivery role, in create mode with enable\_flow\_logs. Empty (default) = no boundary. | `string` | `""` | no |
 | tags | Additional tags | `map(string)` | `{}` | no |
 | transit\_gateway\_id | Transit gateway the VPC attaches to (create mode). Empty (default) = no attachment,<br/>local NAT egress only. When set, a TGW VPC attachment is placed on the private<br/>subnets and a 10.0.0.0/8 route to the TGW is added to every private route table so<br/>the VPC reaches the rest of the org's address space. Requires an IPAM-allocated CIDR<br/>(a TGW route domain needs non-overlapping, IPAM-governed prefixes). | `string` | `""` | no |
 | vpc\_cidr | CIDR block for the VPC (create mode, literal allocation). Mutually exclusive with ipam\_pool\_id. | `string` | `"10.0.0.0/16"` | no |
