@@ -38,8 +38,9 @@ variable "operator_permissions_boundary_arn" {
 variable "bedrock_allowed_model_ids" {
   description = <<-EOT
     Foundation-model IDs (IAM resource globs) the tenant BASELINE grant may invoke.
-    Each entry expands to the model's foundation-model ARN (AWS-owned, any region)
-    plus the account's cross-region inference profiles that route to it, so
+    Each entry expands to the account's cross-region inference profiles that route
+    to the model, plus the model's foundation-model ARN (AWS-owned, any region),
+    which a tenant reaches only through one of those profiles. So
     `bedrock:Invoke*`/`Converse*` is scoped to exactly these models instead of
     `Resource = "*"`. Entries are model families, not version-pinned IDs (e.g.
     `anthropic.*`), so a new revision inside an allowed family stays covered without
@@ -60,10 +61,12 @@ variable "bedrock_allowed_model_ids" {
     Scope notes: this is the fleet-wide baseline, so the default deliberately covers
     only Anthropic + Nova generation — a tenant needing another provider (Cohere
     Command, Llama, Mistral, AI21) gets it through a reviewed managed policy
-    referenced in spec.identity.extraPolicyArns, not by widening this shared default. The expansion covers direct foundation
-    models and system-defined cross-region inference profiles; application inference
-    profiles, provisioned throughput, and custom/imported models are NOT matched —
-    add their ARNs explicitly if a fork uses them.
+    referenced in spec.identity.extraPolicyArns, not by widening this shared default. The expansion covers
+    system-defined cross-region inference profiles and the models behind them; a
+    direct call to a foundation model is refused, by this grant and by the tenant
+    permissions boundary. Application inference profiles, provisioned throughput,
+    and custom/imported models are NOT matched — add their ARNs explicitly if a
+    fork uses them.
   EOT
   type        = list(string)
   default     = ["anthropic.*", "amazon.nova-*"]
@@ -73,7 +76,8 @@ variable "bedrock_inference_profile_geos" {
   description = <<-EOT
     Geo-set prefixes the tenant baseline may invoke a cross-region inference
     profile through. Each allowlisted model family expands to one profile ARN per
-    prefix, alongside its bare foundation-model ARN.
+    prefix, alongside its foundation-model ARN, which a tenant reaches only
+    through those profiles.
 
     Named rather than wildcarded because IAM matches text, not intent. A bare
     `inference-profile/*<family>` reads as "whatever the geo prefix is" and
