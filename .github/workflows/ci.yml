@@ -34,14 +34,14 @@ jobs:
           persist-credentials: false
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
-          tofu_version: "1.13.9"
+          tofu_version: "1.13.11"
       - run: tofu fmt -check -recursive components/
       - run: tofu fmt -check -recursive modules/
       - run: tofu fmt -check -recursive fleet/
       - uses: gruntwork-io/terragrunt-action@8c1d96b76d445fd2e41475a3f0b63dcd1d9cc077 # v3
         with:
-          tg_version: "1.2.2"
-          tofu_version: "1.13.9"
+          tg_version: "1.2.4"
+          tofu_version: "1.13.11"
       # `tofu fmt` only covers .tf. The Terragrunt HCL layer (live/ includes,
       # _envcommon, generate blocks) drifts unchecked without this gate.
       - run: terragrunt hcl format --check --diff
@@ -214,7 +214,7 @@ jobs:
           persist-credentials: false
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
-          tofu_version: "1.13.9"
+          tofu_version: "1.13.11"
       # Init downloads the providers and has no deadline flag. The step's timeout
       # turns a stalled download into a failed step that names it, where the job's
       # 30 minutes would hold the runner and report a job timeout.
@@ -242,7 +242,7 @@ jobs:
           persist-credentials: false
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
-          tofu_version: "1.13.9"
+          tofu_version: "1.13.11"
       - name: tofu test
         env:
           # The suites' roots lock the same provider versions, and each init would
@@ -331,7 +331,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install --quiet checkov==3.4.5
+      - run: pip install --quiet checkov==3.4.14
       - name: Scan components/aws
         run: checkov --directory components/aws/ --framework terraform --config-file .checkov.yaml --compact
       - name: Scan fleet/aws
@@ -358,11 +358,11 @@ jobs:
           persist-credentials: false
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
-          tofu_version: "1.13.9"
+          tofu_version: "1.13.11"
       - uses: gruntwork-io/terragrunt-action@8c1d96b76d445fd2e41475a3f0b63dcd1d9cc077 # v3
         with:
-          tg_version: "1.2.2"
-          tofu_version: "1.13.9"
+          tg_version: "1.2.4"
+          tofu_version: "1.13.11"
       # Each leaf's rendered bucket and state key go to state-keys.tsv for the
       # next step.
       - name: Render every live leaf
@@ -521,7 +521,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install --quiet pyyaml==6.0.3
+      - run: pip install --quiet pyyaml==6.0.4
       - run: python3 scripts/check-plan-mocks.py
       - run: python3 scripts/check-plan-mocks.py --self-test
 
@@ -631,7 +631,7 @@ jobs:
           sparse-checkout: platform.yaml
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - run: pip install --quiet pyyaml==6.0.3
+      - run: pip install --quiet pyyaml==6.0.4
       - name: re-render every environment that selects tenants
         run: |
           set -euo pipefail
@@ -777,7 +777,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install --quiet pyyaml==6.0.3
+      - run: pip install --quiet pyyaml==6.0.4
       - run: python3 scripts/check-network-deadlines.py
       - run: python3 scripts/check-network-deadlines.py --self-test
       - run: python3 scripts/deadline.py --self-test
@@ -832,7 +832,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install --quiet pyyaml==6.0.3
+      - run: pip install --quiet pyyaml==6.0.4
       - run: python3 scripts/check-merge-gate-complete.py
 
   # A gate that fails closed on a missing module is behaving correctly, and the
@@ -905,7 +905,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install pyyaml==6.0.3
+      - run: pip install pyyaml==6.0.4
       - run: python3 scripts/check-workflow-budgets.py
 
   # A pin nobody watches keeps working and keeps passing CI until the upstream it
@@ -950,7 +950,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install zizmor==1.32.0
+      - run: pip install zizmor==1.33.1
       # --persona=auditor with a high-severity floor, not the default persona.
       # `regular` does not run the excessive-permissions audit at all, so a
       # workflow-level `id-token: write` — every job in the file able to mint an
@@ -1016,7 +1016,7 @@ jobs:
       # what any of them needs. Two gates parse workflow YAML and fail closed
       # without PyYAML — correctly, but that refusal reaches the floor as a
       # gate that does not pass on the unmutated tree.
-      - run: pip install --quiet pyyaml==6.0.3
+      - run: pip install --quiet pyyaml==6.0.4
       - run: python3 scripts/check-gates-detect.py
 
   # A gate's self-test plants what its checks refuse, and gate-controls proves
@@ -1038,8 +1038,8 @@ jobs:
           python-version: "3.12"
       # Every gate runs here, as in gate-controls, so this job needs what any
       # of them needs, and coverage.py to measure them.
-      - run: pip install --quiet pyyaml==6.0.3
-      - run: pip install --quiet coverage==7.17.4
+      - run: pip install --quiet pyyaml==6.0.4
+      - run: pip install --quiet coverage==7.18.0
       - run: python3 scripts/gate-coverage.py
 
   # A type error in a gate is a crash on the path that reaches it, and that path
@@ -1059,7 +1059,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install mypy==2.3.1 types-PyYAML==6.0.12.20261122 coverage==7.17.4
+      - run: pip install mypy==2.4.1 types-PyYAML==6.0.12.20261122 coverage==7.17.4
       - run: mypy
 
   # A Deny whose Condition can never be satisfied is not a guardrail. IAM ANDs every
@@ -1205,7 +1205,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install pyyaml==6.0.3
+      - run: pip install pyyaml==6.0.4
       - run: python3 scripts/check-drift-workflow.py
       - run: python3 scripts/check-drift-workflow.py --self-test
 
@@ -1334,7 +1334,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install pyyaml==6.0.3
+      - run: pip install pyyaml==6.0.4
       - run: python3 scripts/check-workflow-id-masking.py
       - run: python3 scripts/check-workflow-id-masking.py --self-test
       - name: Mask script self-test
@@ -1519,16 +1519,16 @@ jobs:
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         if: steps.creds.outputs.available == 'true'
         with:
-          tofu_version: "1.13.9"
+          tofu_version: "1.13.11"
       - uses: gruntwork-io/terragrunt-action@8c1d96b76d445fd2e41475a3f0b63dcd1d9cc077 # v3
         if: steps.creds.outputs.available == 'true'
         with:
-          tg_version: "1.2.2"
+          tg_version: "1.2.4"
           # gruntwork-io/terragrunt-action@v3 manages its own tool versions
           # via mise. Without a mise.toml in the repo it requires tofu_version
           # to be passed explicitly — even though the previous opentofu/setup
           # step put tofu on PATH already.
-          tofu_version: "1.13.9"
+          tofu_version: "1.13.11"
 
       - name: Configure AWS credentials
         if: steps.creds.outputs.available == 'true'

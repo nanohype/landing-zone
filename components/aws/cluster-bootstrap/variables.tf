@@ -128,7 +128,7 @@ variable "cilium_operator_replicas" {
 variable "argocd_chart_version" {
   description = "ArgoCD Helm chart version"
   type        = string
-  default     = "10.2.3" # helm-chart argo-cd https://argoproj.github.io/argo-helm
+  default     = "10.20.4" # helm-chart argo-cd https://argoproj.github.io/argo-helm
 }
 
 variable "argocd_server_replicas" {
