@@ -27,7 +27,7 @@ resource "aws_prometheus_workspace" "this" {
   tags = local.tags
 }
 
-# The receiver carries a real destination or this resource does not exist.
+# Every receiver carries a real destination or this resource does not exist.
 #
 # A receiver declared with a name and no configuration — `- name: default` and
 # nothing else — is a valid Alertmanager config that accepts every alert routed to
@@ -35,8 +35,8 @@ resource "aws_prometheus_workspace" "this" {
 # the route matches, and the alert is discarded. That is indistinguishable from a
 # quiet cluster, which is the worst way for an alerting path to be wrong.
 #
-# The topic is therefore a required input whenever the flag is set (validated on
-# the variable). It is not defaulted, because a default topic ARN would be an
+# The topics are therefore a required input whenever the flag is set (validated on
+# the variable). They are not defaulted, because a default topic ARN would be an
 # estate value and a wrong one fails the same silent way an absent one does.
 resource "aws_iam_role" "amp_alertmanager_sns" {
   count = var.amp_alert_rules_enabled ? 1 : 0
@@ -78,7 +78,7 @@ resource "aws_iam_role_policy" "amp_alertmanager_sns" {
         Sid      = "PublishAlerts"
         Effect   = "Allow"
         Action   = "sns:Publish"
-        Resource = var.amp_alert_sns_topic_arn
+        Resource = distinct([for severity in local.amp_alert_severities : var.amp_alert_sns_topic_arns[severity]])
       }],
       # Only when the topic carries a CMK. SNS calls KMS as the publishing
       # principal, so without this the publish is accepted and the encrypt is
@@ -101,23 +101,49 @@ resource "aws_iam_role_policy" "amp_alertmanager_sns" {
   })
 }
 
+locals {
+  # One receiver per severity tier, each publishing to that tier's topic.
+  amp_alert_severities = ["critical", "warning", "info"]
+}
+
+# Each alert goes to the topic its severity label names. The root route's receiver
+# is critical, so an alert labelled neither warning nor info pages, an unlabelled
+# one included: a rule that forgot its label is still heard.
+#
+# AMP takes the routing table as a string under alertmanager_config, in standalone
+# Alertmanager's format, and rejects one it cannot load: the definition goes to
+# CREATION_FAILED or UPDATE_FAILED, and the apply fails with AMP's reason. Both
+# levels are rendered with yamlencode, so the table is data, not indentation.
 resource "aws_prometheus_alert_manager_definition" "this" {
   count        = var.amp_alert_rules_enabled ? 1 : 0
   workspace_id = aws_prometheus_workspace.this.id
 
-  definition = <<-EOT
-    alertmanager_config: |
-      route:
-        receiver: default
-        group_by: [alertname, cluster]
-      receivers:
-        - name: default
-          sns_configs:
-            - topic_arn: ${var.amp_alert_sns_topic_arn}
-              sigv4:
-                region: ${var.region}
-                role_arn: ${aws_iam_role.amp_alertmanager_sns[0].arn}
-  EOT
+  definition = yamlencode({
+    alertmanager_config = yamlencode({
+      route = {
+        receiver = "critical"
+        group_by = ["alertname", "cluster"]
+        routes = [
+          for severity in ["warning", "info"] : {
+            receiver = severity
+            matchers = ["severity=\"${severity}\""]
+          }
+        ]
+      }
+      receivers = [
+        for severity in local.amp_alert_severities : {
+          name = severity
+          sns_configs = [{
+            topic_arn = var.amp_alert_sns_topic_arns[severity]
+            sigv4 = {
+              region   = var.region
+              role_arn = aws_iam_role.amp_alertmanager_sns[0].arn
+            }
+          }]
+        }
+      ]
+    })
+  })
 }
 
 ################################################################################
