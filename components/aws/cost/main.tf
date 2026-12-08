@@ -228,28 +228,49 @@ resource "aws_ssm_parameter" "anomaly_monitor_arn" {
 
 ################################################################################
 # Per-Tenant Cost Anomaly Detection
+#
+# One custom monitor per tenant, on its PlatformId cost allocation tag: the tag
+# tenant-substrate puts on every datastore a tenant runs, valued
+# <cluster_name>-<platform>, which the operator's budgets query too. The account
+# monitor above watches AWS services, a kind of monitor an account may hold only
+# one of and that no filter limits to a tenant.
+#
+# Alerts go to the cost-alerts topic, which admits Cost Anomaly Detection (its
+# topic policy above) and emails the account's alert address. AWS delivers to a
+# topic only at IMMEDIATE frequency; DAILY and WEEKLY email a digest instead.
 ################################################################################
 
 resource "aws_ce_anomaly_monitor" "tenant" {
-  for_each = var.enable_tenant_anomaly_detection ? var.tenant_names : toset([])
+  for_each = var.enable_tenant_anomaly_detection ? var.tenant_platform_ids : toset([])
 
-  name              = "${var.environment}-tenant-${each.key}-anomaly"
-  monitor_type      = "DIMENSIONAL"
-  monitor_dimension = "SERVICE"
+  name         = "${var.environment}-tenant-${each.key}-anomaly"
+  monitor_type = "CUSTOM"
+  monitor_specification = jsonencode({
+    And            = null
+    CostCategories = null
+    Dimensions     = null
+    Not            = null
+    Or             = null
+    Tags = {
+      Key          = "PlatformId"
+      MatchOptions = null
+      Values       = [each.key]
+    }
+  })
 
   tags = merge(local.tags, {
-    Tenant = each.key
+    PlatformId = each.key
   })
 }
 
 resource "aws_ce_anomaly_subscription" "tenant" {
-  for_each = var.enable_tenant_anomaly_detection ? var.tenant_names : toset([])
+  for_each = var.enable_tenant_anomaly_detection ? var.tenant_platform_ids : toset([])
 
   name = "${var.environment}-tenant-${each.key}-anomaly-sub"
 
   monitor_arn_list = [aws_ce_anomaly_monitor.tenant[each.key].arn]
 
-  frequency = "DAILY"
+  frequency = "IMMEDIATE"
 
   threshold_expression {
     dimension {
@@ -263,4 +284,6 @@ resource "aws_ce_anomaly_subscription" "tenant" {
     type    = "SNS"
     address = aws_sns_topic.cost_alerts.arn
   }
+
+  depends_on = [aws_sns_topic_policy.cost_alerts]
 }

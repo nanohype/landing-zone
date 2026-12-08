@@ -490,6 +490,8 @@ The `observability` component creates each cluster's CloudWatch alarms (API serv
 
 The `cost` component creates AWS Budgets alerts at configurable thresholds (e.g., 50%, 80%, 100% of `monthly_budget_limit`) plus Cost Anomaly Detection. Every threshold and the anomaly subscription email the address in the account's alert email parameter, named in `alert_email_parameter` (see [Alert recipients](#alert-recipients)), and any addresses in `budget_alert_emails`. `org-cost` does the same for the organization's budget, from the management account's parameter.
 
+Per-tenant anomaly detection (`enable_tenant_anomaly_detection`, off by default) adds one monitor for each tenant in `tenant_platform_ids`, on its `PlatformId` cost allocation tag (`<cluster_name>-<platform>`, the value tenant-substrate tags every one of the tenant's datastores with). Its alerts go out as soon as an anomaly reaches `tenant_anomaly_threshold`, to the cost-alerts topic, which emails the same recipients. The monitors see spend only once `PlatformId` is an active cost allocation tag (org-cost's `cost_allocation_tag_keys`).
+
 ### Alert recipients
 
 Who an alert reaches is an estate value, and this repository is public, so no recipient is written in it. Each account holds its recipients as SSM `String` parameters the owner writes once, and the leaves name them:
@@ -515,7 +517,7 @@ The value goes in `--cli-input-json` rather than `--value`, because AWS CLI v1 f
 What refuses a wrong recipient:
 
 - **The plan**, when a named parameter is missing, is a `SecureString`, holds a pager URL that is not `https://`, or holds anything but one email address. A `SecureString` is refused because the read-only plan and drift roles hold no `kms:Decrypt`: the deploy role would plan it and drift would not.
-- **`cost` and `org-cost`**, when a budget threshold or anomaly detection has no recipient at all. AWS Budgets refuses such a notification only at apply.
+- **`cost` and `org-cost`**, when a budget threshold or anomaly detection, account-wide or per tenant, has no recipient at all. AWS Budgets refuses such a notification only at apply.
 - **`scripts/check-production-alert-recipients.py`**, in CI, when an alerting leaf in `production` or in the management account's `org` names no recipient. `observability`, `break-glass` and `org-security` must name the paging parameter; `cost`, `org-cost`, `backup` and `service-quotas` the email parameter or a literal list. In adopt mode it requires the paging parameter on every `shared-observability` leaf instead of on `observability`.
 
 The paging subscription waits for the service to confirm it, so an apply against an endpoint that never confirms fails rather than leaving a subscription that delivers nothing. Each message names the topic it came from, so the paging service can page on critical and open a ticket on warning. AWS Budgets and Cost Anomaly Detection email the address directly.

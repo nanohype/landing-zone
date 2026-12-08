@@ -199,3 +199,67 @@ run "alert_email_parameter_must_be_a_parameter_name" {
 
   expect_failures = [var.alert_email_parameter]
 }
+
+# Per-tenant anomaly monitors: one custom monitor per PlatformId, alerting the
+# cost-alerts topic at once, the only frequency AWS delivers to a topic.
+run "each_tenant_gets_a_monitor_on_its_platform_id" {
+  command = plan
+
+  variables {
+    enable_tenant_anomaly_detection = true
+    tenant_platform_ids             = ["development-platform-acme"]
+  }
+
+  assert {
+    condition = (
+      aws_ce_anomaly_monitor.tenant["development-platform-acme"].monitor_type == "CUSTOM"
+      && jsondecode(aws_ce_anomaly_monitor.tenant["development-platform-acme"].monitor_specification).Tags.Key == "PlatformId"
+      && jsondecode(aws_ce_anomaly_monitor.tenant["development-platform-acme"].monitor_specification).Tags.Values == ["development-platform-acme"]
+    )
+    error_message = "a tenant's monitor must be a custom monitor on the PlatformId tag, for that tenant's PlatformId alone"
+  }
+
+  assert {
+    condition = (
+      aws_ce_anomaly_subscription.tenant["development-platform-acme"].frequency == "IMMEDIATE"
+      && length(aws_ce_anomaly_subscription.tenant["development-platform-acme"].subscriber) == 1
+      && one(aws_ce_anomaly_subscription.tenant["development-platform-acme"].subscriber).type == "SNS"
+      && one(aws_ce_anomaly_subscription.tenant["development-platform-acme"].subscriber).address == aws_sns_topic.cost_alerts.arn
+    )
+    error_message = "a tenant's anomalies must reach the cost-alerts topic, at IMMEDIATE frequency, the only one AWS delivers to a topic"
+  }
+}
+
+run "tenant_anomaly_detection_without_tenants_is_refused" {
+  command = plan
+
+  variables {
+    enable_tenant_anomaly_detection = true
+  }
+
+  expect_failures = [var.enable_tenant_anomaly_detection]
+}
+
+run "tenant_anomaly_detection_without_a_recipient_is_refused" {
+  command = plan
+
+  variables {
+    budget_alert_emails             = []
+    budget_alert_thresholds         = []
+    enable_anomaly_detection        = false
+    enable_tenant_anomaly_detection = true
+    tenant_platform_ids             = ["development-platform-acme"]
+  }
+
+  expect_failures = [var.enable_tenant_anomaly_detection]
+}
+
+run "a_bare_platform_name_with_capitals_is_refused" {
+  command = plan
+
+  variables {
+    tenant_platform_ids = ["Acme"]
+  }
+
+  expect_failures = [var.tenant_platform_ids]
+}
