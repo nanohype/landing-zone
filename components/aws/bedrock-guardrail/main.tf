@@ -3,7 +3,8 @@
 #
 # The account's guardrail for the agent platform: content filters on prompts and
 # responses, a prompt-attack filter on prompts, and a personal-information filter
-# that masks or blocks the PII types pii_entity_actions names. A model call names it with
+# that handles each PII type pii_entity_actions names, on prompts and on responses
+# separately. A model call names it with
 # guardrailIdentifier and guardrailVersion (InvokeModel's headers, or Converse's
 # guardrailConfig). agent-iam can hold every tenant model call to it: with
 # enforce_bedrock_guardrail on, the tenant baseline grants Bedrock invocation only
@@ -57,14 +58,29 @@ resource "aws_bedrock_guardrail" "this" {
     }
   }
 
-  # Personal information found in a prompt or a response: ANONYMIZE replaces it
-  # with its type's tag, BLOCK refuses the call with the blocked messaging.
+  # Personal information found in a prompt or in a response, each handled on its
+  # own: ANONYMIZE replaces it with its type's tag, BLOCK refuses the call with the
+  # blocked messaging, and NONE lets it through and records it in the trace. The
+  # API requires action beside the two, and it takes the stronger of them, so a
+  # reader of action alone never sees a weaker filter than either direction runs.
+  #
+  # The provider holds the entities as an ordered list and compares them in order,
+  # and Bedrock returns them in the order they were sent: the provider's own
+  # acceptance test sends NAME, DRIVER_ID, USERNAME and plans empty after the
+  # apply. for_each over a map takes the keys in lexical order, so every plan sends
+  # them in the same order, and a plan after an apply is empty rather than updating
+  # the guardrail and publishing a new version each time.
   sensitive_information_policy_config {
     dynamic "pii_entities_config" {
       for_each = var.pii_entity_actions
       content {
-        type   = pii_entities_config.key
-        action = pii_entities_config.value
+        type          = pii_entities_config.key
+        input_action  = pii_entities_config.value.input
+        output_action = pii_entities_config.value.output
+        action = [
+          for a in ["BLOCK", "ANONYMIZE", "NONE"] : a
+          if contains([pii_entities_config.value.input, pii_entities_config.value.output], a)
+        ][0]
       }
     }
   }

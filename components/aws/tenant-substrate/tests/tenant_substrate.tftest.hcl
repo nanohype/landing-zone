@@ -1239,6 +1239,15 @@ run "a_relational_datastore_takes_the_environments_readers_unless_it_sets_its_ow
     condition     = module.tenant["alpha"].relational_instances["reports"] == { one = "us-east-1a", "reader-1" = "us-east-1b", "reader-2" = "us-east-1a" }
     error_message = "A datastore's own reader count must hold over the environment's, got ${jsonencode(module.tenant["alpha"].relational_instances["reports"])}."
   }
+
+  assert {
+    condition = module.tenant["alpha"].relational_promotion_tiers == {
+      main    = { one = 0, "reader-1" = 0 }
+      ledger  = { one = 0 }
+      reports = { one = 0, "reader-1" = 0, "reader-2" = 0 }
+    }
+    error_message = "Every instance of every relational datastore must be created in promotion tier 0, got ${jsonencode(module.tenant["alpha"].relational_promotion_tiers)}."
+  }
 }
 
 run "a_relational_datastore_runs_one_instance_by_default" {

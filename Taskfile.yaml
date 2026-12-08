@@ -265,6 +265,7 @@ tasks:
       - |
         echo ""
         echo "Usage:"
-        echo "  task <target> [ACCOUNT=workload-development|workload-staging|workload-production|management] [REGION=us-east-1] [ENVIRONMENT=development|staging|production|org] [COMPONENT=network|cluster|all]"
+        echo "  task <target> [ACCOUNT=workload-development|workload-staging|workload-production] [REGION=us-east-1] [ENVIRONMENT=development|staging|production] [COMPONENT=network|cluster|all]"
+        echo "  plan, apply and destroy refuse ACCOUNT=management and ACCOUNT=reference-adopt: both trees are reference wiring (live/aws/management/README.md)."
         echo ""
         task --list

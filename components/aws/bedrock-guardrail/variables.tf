@@ -60,19 +60,32 @@ variable "prompt_attack_strength" {
 }
 
 variable "pii_entity_actions" {
-  description = "What the guardrail does with each type of personal information it finds in a prompt or a response, keyed by Bedrock's PII entity type: ANONYMIZE replaces it with the type's tag, and BLOCK refuses the call with the blocked messaging. The default masks email addresses, phone numbers and card numbers, and blocks US social security numbers."
-  type        = map(string)
+  description = "What the guardrail does with each type of personal information it finds, keyed by Bedrock's PII entity type, in a prompt (input) and in a response (output): ANONYMIZE replaces it with the type's tag, BLOCK refuses the call with the blocked messaging, and NONE lets it through and records it in the trace. The default lets email addresses and phone numbers reach the model, so an agent can act on one, and masks them in responses; masks card numbers both ways; and blocks AWS access keys, AWS secret keys and US social security numbers both ways."
+  type = map(object({
+    input  = string
+    output = string
+  }))
   default = {
-    EMAIL                     = "ANONYMIZE"
-    PHONE                     = "ANONYMIZE"
-    CREDIT_DEBIT_CARD_NUMBER  = "ANONYMIZE"
-    US_SOCIAL_SECURITY_NUMBER = "BLOCK"
+    AWS_ACCESS_KEY            = { input = "BLOCK", output = "BLOCK" }
+    AWS_SECRET_KEY            = { input = "BLOCK", output = "BLOCK" }
+    CREDIT_DEBIT_CARD_NUMBER  = { input = "ANONYMIZE", output = "ANONYMIZE" }
+    EMAIL                     = { input = "NONE", output = "ANONYMIZE" }
+    PHONE                     = { input = "NONE", output = "ANONYMIZE" }
+    US_SOCIAL_SECURITY_NUMBER = { input = "BLOCK", output = "BLOCK" }
   }
 
-  # NONE is left out, as for the content filters: it detects and does nothing.
   validation {
-    condition     = length(var.pii_entity_actions) > 0 && alltrue([for a in values(var.pii_entity_actions) : contains(["ANONYMIZE", "BLOCK"], a)])
-    error_message = "pii_entity_actions must name at least one PII type, each with ANONYMIZE or BLOCK."
+    condition = length(var.pii_entity_actions) > 0 && alltrue(flatten([
+      for e in values(var.pii_entity_actions) : [for a in [e.input, e.output] : contains(["ANONYMIZE", "BLOCK", "NONE"], a)]
+    ]))
+    error_message = "pii_entity_actions must name at least one PII type, each with an input and an output action of ANONYMIZE, BLOCK or NONE."
+  }
+
+  # NONE both ways filters nothing, so the entry would read as a filter that is
+  # not one.
+  validation {
+    condition     = alltrue([for e in values(var.pii_entity_actions) : !(e.input == "NONE" && e.output == "NONE")])
+    error_message = "pii_entity_actions has a type that is NONE both ways, which filters nothing. Leave the type out instead."
   }
 
   # The types Bedrock's GuardrailPiiEntityConfig accepts; any other fails at

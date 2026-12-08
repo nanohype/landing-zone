@@ -47,6 +47,15 @@ module "aurora_instances" {
   readers            = var.tenant_config.rds_readers
 }
 
+# What each of the metadata store's Aurora instances is created with: the zone
+# aurora_instances places it in, and promotion tier 0 (see `instances` below).
+locals {
+  aurora_instance_settings = {
+    for key, zone in module.aurora_instances.availability_zones :
+    key => { availability_zone = zone, promotion_tier = 0 }
+  }
+}
+
 module "aurora" {
   source  = "terraform-aws-modules/rds-aurora/aws"
   version = "~> 10.0"
@@ -89,10 +98,11 @@ module "aurora" {
   }
 
   cluster_instance_class = "db.serverless"
-  # The first instance, then one reader per replica asked for, each in a zone
-  # the others do not hold, so a reader survives the loss of the writer's host or
-  # zone and a failover promotes it in about half a minute instead of waiting for
-  # Aurora to replace the instance. The keys name instances, not roles: a new
+  # The first instance, then one reader per replica asked for, each new one in the
+  # zone the cluster's instances then occupy least, so no two share a zone while
+  # there are zones to spare. A reader in another zone survives the loss of the
+  # writer's host or zone, and a failover promotes it in about half a minute
+  # instead of waiting for Aurora to replace the instance. The keys name instances, not roles: a new
   # cluster's instances are created together and any of them can come up as the
   # writer, and a failover makes a reader the writer.
   #
@@ -101,8 +111,8 @@ module "aurora" {
   # failover promotes already runs at the writer's capacity; one in tier 2 or
   # above scales with its own load alone, and takes the writes undersized.
   instances = {
-    for key, zone in module.aurora_instances.availability_zones :
-    key => { availability_zone = zone, promotion_tier = 0 }
+    for key, instance in local.aurora_instance_settings :
+    key => { availability_zone = instance.availability_zone, promotion_tier = instance.promotion_tier }
   }
 
   backup_retention_period = var.tenant_config.rds_backup_days
