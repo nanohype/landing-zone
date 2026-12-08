@@ -73,7 +73,7 @@ variable "vpc_id" {
 }
 
 variable "observability_tier" {
-  description = "Which observability substrate this cluster runs: floor (CloudWatch only) or full (that plus the in-cluster LGTM stack and Amazon Managed Prometheus / Grafana). Threaded to cluster-bootstrap, which publishes it as the ArgoCD cluster-Secret observability/tier label the eks-gitops ApplicationSet generators select on. The eks-fleet Cluster composition patches it from spec.observabilityTier; the default keeps a vended cluster light, and opting up is a deliberate act."
+  description = "Which observability substrate this cluster runs: floor (the OTel gateway exports metrics as CloudWatch EMF, logs to CloudWatch Logs and traces to X-Ray) or full (it exports them to Amazon Managed Prometheus, Loki and Tempo instead, beside the in-cluster LGTM stack and Amazon Managed Grafana). Threaded to cluster-bootstrap, which publishes it as the ArgoCD cluster-Secret observability/tier label the eks-gitops ApplicationSet generators select on. The eks-fleet Cluster composition patches it from spec.observabilityTier; the default keeps a vended cluster light, and opting up is a deliberate act."
   type        = string
   default     = "floor"
 
