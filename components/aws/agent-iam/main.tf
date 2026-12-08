@@ -858,3 +858,40 @@ resource "aws_ssm_parameter" "tenant_permissions_boundary_arn" {
   value = aws_iam_policy.tenant_boundary.arn
   tags  = local.tags
 }
+
+# The account guardrail, for the operator: the id and numbered version it names
+# on a model route that names no guardrail of its own. Published here, under the
+# cluster's prefix the operator reads, rather than read from the environment's
+# bedrock-guardrail prefix, so every key the operator takes from landing-zone
+# comes from this component.
+resource "aws_ssm_parameter" "guardrail_id" {
+  count = var.bedrock_guardrail_id != "" ? 1 : 0
+
+  name  = "${local.ssm_prefix}/guardrail_id"
+  type  = "String"
+  value = var.bedrock_guardrail_id
+  tags  = local.tags
+
+  lifecycle {
+    precondition {
+      condition     = var.bedrock_guardrail_version != ""
+      error_message = "bedrock_guardrail_id is set without bedrock_guardrail_version: the operator needs both to name the guardrail on a model call."
+    }
+  }
+}
+
+resource "aws_ssm_parameter" "guardrail_version" {
+  count = var.bedrock_guardrail_version != "" ? 1 : 0
+
+  name  = "${local.ssm_prefix}/guardrail_version"
+  type  = "String"
+  value = var.bedrock_guardrail_version
+  tags  = local.tags
+
+  lifecycle {
+    precondition {
+      condition     = var.bedrock_guardrail_id != ""
+      error_message = "bedrock_guardrail_version is set without bedrock_guardrail_id: the operator needs both to name the guardrail on a model call."
+    }
+  }
+}

@@ -116,6 +116,30 @@ variable "bedrock_guardrail_arn" {
   }
 }
 
+variable "bedrock_guardrail_id" {
+  description = "Id of the account's agent-platform guardrail: the bedrock-guardrail component's guardrail_id, which envcommon wires. Published with bedrock_guardrail_version at /eks-agent-platform/<cluster_name>/agent-iam/guardrail_id, where the operator reads the guardrail it names on a model route that names none of its own. Empty publishes nothing."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.bedrock_guardrail_id == "" || can(regex("^[a-z0-9]+$", var.bedrock_guardrail_id))
+    error_message = "bedrock_guardrail_id must be empty or a Bedrock guardrail id: lower-case letters and digits."
+  }
+}
+
+variable "bedrock_guardrail_version" {
+  description = "The guardrail's numbered version: the bedrock-guardrail component's guardrail_version, which envcommon wires. Published with bedrock_guardrail_id at /eks-agent-platform/<cluster_name>/agent-iam/guardrail_version. Set together with bedrock_guardrail_id, or both empty."
+  type        = string
+  default     = ""
+
+  # A model call names a numbered version; the guardrail's working draft is not
+  # one, and the operator refuses a version that is not a number.
+  validation {
+    condition     = var.bedrock_guardrail_version == "" || can(regex("^[1-9][0-9]*$", var.bedrock_guardrail_version))
+    error_message = "bedrock_guardrail_version must be empty or a numbered version, such as 1."
+  }
+}
+
 variable "enforce_bedrock_guardrail" {
   description = "Hold every tenant model call to a numbered version of bedrock_guardrail_arn: the tenant baseline grants Bedrock invocation only with one, and the tenant permissions boundary denies invocation without one, whatever else a tenant role is granted. Off by default, because a caller that does not send the guardrail's id and version is refused once it is on. Turn it on in an environment only when every Bedrock caller there sends them, and after a call through an inference profile has been seen to pass with it on."
   type        = bool
