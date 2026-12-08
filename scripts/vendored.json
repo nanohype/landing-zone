@@ -1,0 +1,14 @@
+{
+  "contracts/falco-floor-alarm.json": {
+    "repo": "nanohype/eks-gitops",
+    "path": "contracts/falco-floor-alarm.json",
+    "commit": "f13106bacd6761a324c0752925e6e15bd6c67485",
+    "sha256": "080aa90bb543cd60500cf8ce6299d7430a90a5c2a94a30fd6e7e6cfa52fd16b8"
+  },
+  "contracts/falco-floor-page.json": {
+    "repo": "nanohype/eks-gitops",
+    "path": "contracts/falco-floor-page.json",
+    "commit": "d8c8588bab77f8955a9f72a09a2392056640ad75",
+    "sha256": "3797dba39f7c8db6a6231e91281fcca0778e2d8978ca3846c5378d598fb2bc06"
+  }
+}

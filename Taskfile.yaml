@@ -192,6 +192,16 @@ tasks:
     cmds:
       - python3 scripts/provider-vulns.py
 
+  vendored-sources:
+    desc: Hold every vendored file to its source at the commit its record names, as CI's vendored-sources job does (needs the network)
+    cmds:
+      - python3 scripts/vendored-sources.py
+
+  vendored-sources:behind:
+    desc: Ask whether any vendored file's source has moved on past its recorded commit, as the scheduled vendored-sources.yml does (needs the network)
+    cmds:
+      - python3 scripts/vendored-sources.py --behind
+
   # === Planning ===
 
   plan:

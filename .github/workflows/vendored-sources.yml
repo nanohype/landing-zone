@@ -1,0 +1,39 @@
+name: Vendored Sources
+
+# scripts/vendored.json pins each file copied here from another repository to
+# the commit it was taken at, and ci.yml holds each copy to that commit on every
+# pull request and push. Whether a source has moved on since is asked here, on a
+# schedule, so a contract edited in eks-gitops fails this run, not every merge in
+# this repository. The remedy is a pull request that copies the new source,
+# moves its record, and holds this repository's half to what it now says
+# (docs/operations.md, vendored-sources.yml).
+on:
+  schedule:
+    - cron: "37 13 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time: a dispatch during the scheduled run asks the same question,
+# so it waits for that answer rather than racing it.
+concurrency:
+  group: vendored-sources
+  cancel-in-progress: false
+
+jobs:
+  behind:
+    name: No Vendored File's Source Has Moved On
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Compare every vendored file's record with its source's default branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/vendored-sources.py --behind

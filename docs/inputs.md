@@ -135,30 +135,32 @@ operator most often sets:
 | `relational_readers` | [`tenant-substrate`](../components/aws/tenant-substrate/README.md#inputs-and-outputs) | Aurora replicas each relational datastore runs beside its first instance where its Platform CR sets no `readers` of its own, 0 to 15. A Platform CR carries no environment, so this is how the same CR runs a reader in production (`1`) and none in development or staging (the default `0`). Each new instance goes to the zone the cluster's instances then occupy least, so a reader sits in another zone than the writer while there are zones to spare, and a failover promotes it in about half a minute instead of waiting minutes for Aurora to replace the instance. `druid` takes the same count per tenant as `rds_readers` |
 | `cluster_iam_role_path` + `cluster_permissions_boundary_arn` | [`cluster`](../components/aws/cluster/README.md#inputs-and-outputs) | set for cross-account fleet-vend gating; defaults `/` + empty = same-account |
 | `network_mode` + `adopt_*` | [`network`](../components/aws/network/README.md#inputs-and-outputs) | whether the VPC is built here or adopted from a shared owner (see [Network mode](#network-mode-create--adopt)) |
-| `observability_tier` | [`cluster-bootstrap`](../components/aws/cluster-bootstrap/README.md#inputs-and-outputs) | `floor` (CloudWatch only) or `full` (+ in-cluster LGTM and AMP/AMG) — published as the `observability/tier` cluster-Secret label the eks-gitops generators select on (see [Observability tier](#observability-tier-floor--full)) |
+| `observability_tier` | [`cluster-bootstrap`](../components/aws/cluster-bootstrap/README.md#inputs-and-outputs) | `floor` (the gateway exports to CloudWatch and X-Ray) or `full` (to AMP, Loki and Tempo, with AMG) — published as the `observability/tier` cluster-Secret label the eks-gitops generators select on (see [Observability tier](#observability-tier-floor--full)) |
 
 ## Observability tier (floor | full)
 
 Every cluster runs one of two observability substrates, set per environment as
 `observability_tier` in its `env.hcl` and published as the `observability/tier` label on the
 ArgoCD cluster registration Secret. Envcommon passes the one value to both `cluster-bootstrap`
-and `observability`, so the substrate a cluster runs and the alarms it gets cannot disagree:
-on `floor`, `observability` pages on Falco detections that no Grafana rule evaluates. An
-environment whose `env.hcl` sets none passes nothing, and both components take `floor`. The
-hub's `cluster-bootstrap` leaf pins its own.
+and `observability`, so the substrate a cluster runs and the alarms it gets cannot disagree: on
+`floor`, `observability` pages on Falco detections that no Grafana rule evaluates, wherever its
+`enable_cluster_alarms` is on. An environment whose `env.hcl` sets none passes nothing, and
+both components take `floor`. The hub's `cluster-bootstrap` leaf pins its own.
 
 | | `floor` | `full` |
 |---|---|---|
-| metrics | CloudWatch — Container Insights from the `amazon-cloudwatch-observability` addon, plus application metrics as CloudWatch EMF | that, plus Amazon Managed Prometheus |
-| logs | CloudWatch Logs | that, plus Loki |
-| traces | dropped — no backend | Tempo |
+| metrics | CloudWatch — Container Insights from the `amazon-cloudwatch-observability` addon, plus application metrics as CloudWatch EMF | Container Insights from the addon, plus application metrics in Amazon Managed Prometheus |
+| logs | CloudWatch Logs | Loki |
+| traces | AWS X-Ray | Tempo |
 | dashboards | the CloudWatch dashboard this account already builds | that, plus Amazon Managed Grafana |
 
 Both tiers run the OpenTelemetry node agent and a gateway serving the same
 `telemetry.monitoring.svc:4317/4318` endpoint, so **a tenant chart is byte-identical across
-tiers** — only the gateway's exporters differ. The Container Insights addon is installed at
-both tiers, because the CloudWatch alarms and dashboard this component builds are not
-tier-specific; what the tier gates is the in-cluster stack on top.
+tiers** — only the gateway's exporters differ. A full-tier gateway writes no EMF and no
+CloudWatch Logs. The Container Insights addon is installed at both tiers, because the
+CloudWatch alarms and dashboard this component builds are not tier-specific, and its
+`containerLogs` is off at both, so a cluster's logs reach CloudWatch only through the floor
+gateway. What else the tier gates is the in-cluster stack on top.
 
 The label is always set, never omitted. An ApplicationSet generator selects on a value and
 cannot branch on a key's absence, so a conditional label would make every full-tier generator

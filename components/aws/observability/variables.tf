@@ -25,7 +25,7 @@ variable "cluster_name" {
 }
 
 variable "observability_tier" {
-  description = "The cluster's observability tier, the value cluster-bootstrap publishes: floor (CloudWatch only) or full (that plus the in-cluster stack, Amazon Managed Prometheus and Grafana). On floor, where no Grafana rule is evaluated, this component pages on a Falco detection at Critical or above; on full a Grafana rule pages on it, and a second alarm would page twice. Envcommon passes the environment's value from env.hcl, the one cluster-bootstrap reads."
+  description = "The cluster's observability tier, the value cluster-bootstrap publishes: floor (the gateway writes metrics, logs and traces to CloudWatch and X-Ray) or full (to Amazon Managed Prometheus, Loki and Tempo instead, with Grafana). On floor, where no Grafana rule is evaluated, this component pages on a Falco detection at Critical or above while enable_cluster_alarms is on; on full a Grafana rule pages on it, and a second alarm would page twice. Envcommon passes the environment's value from env.hcl, the one cluster-bootstrap reads."
   type        = string
   default     = "floor"
 

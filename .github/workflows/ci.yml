@@ -1185,6 +1185,32 @@ jobs:
       - run: python3 scripts/check-state-key-docs.py
       - run: python3 scripts/check-state-key-docs.py --self-test
 
+  # scripts/vendored.json records each file copied here byte for byte from
+  # another repository: eks-gitops' two Falco contracts, which say what the
+  # floor tier's page and ticket in components/aws/observability read where
+  # the floor gateway writes them, and which the observability test holds
+  # falco.tf to. This holds each copy to its source at the commit its record
+  # names, so the record is honest and the run depends on nothing that moves.
+  # Whether a source has moved on since is vendored-sources.yml's scheduled
+  # question, not a merge's.
+  vendored-sources:
+    name: Vendored Files Are Their Source At Its Recorded Commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      # The self-test first: it is offline, and a finding below would skip it.
+      - run: python3 scripts/vendored-sources.py --self-test
+      - name: Compare every vendored file with its source at the recorded commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/vendored-sources.py
+
   # A provider runs inside every plan and apply, with the run's credentials.
   # scripts/provider-vulns.py scans the binary each lock file installs, with
   # govulncheck, and fails on the two findings this repository can act on: a
@@ -1703,6 +1729,7 @@ jobs:
         documented-oidc-trust,
         state-key-docs,
         provider-vulns,
+        vendored-sources,
         component-docs,
         drift-workflow,
         region-consistency,

@@ -25,7 +25,8 @@
 ################################################################################
 
 locals {
-  falco_alarms = var.enable_cluster_alarms && var.observability_tier == "floor"
+  floor_tier   = var.observability_tier == "floor"
+  falco_alarms = var.enable_cluster_alarms && local.floor_tier
 
   # A record as the floor gateway writes it. Its CloudWatch Logs exporter runs
   # with raw_log off, so each record is the exporter's own JSON: Falco's event
@@ -51,12 +52,14 @@ locals {
 # gateway sends them to Loki instead, so only a floor-tier cluster has one.
 # Created here, before the gateway first writes, so the metric filter below has
 # a group to read and its retention is set in code: the gateway's own
-# log_retention applies only to a group the exporter creates. A group the
-# gateway created first is imported, and a cluster moving from floor to full
-# destroys this one, with every pod's logs it still holds (docs/operations.md,
-# Falco detections).
+# log_retention applies only to a group the exporter creates. It follows the
+# tier alone, not enable_cluster_alarms, so a floor cluster keeps its retention
+# with the alarms off, and turning them on never meets a group the gateway
+# created. A group the gateway created first is imported, and a cluster moving
+# from floor to full destroys this one, with every pod's logs it still holds
+# (docs/operations.md, Falco detections).
 resource "aws_cloudwatch_log_group" "otel_logs" {
-  count = local.falco_alarms ? 1 : 0
+  count = local.floor_tier ? 1 : 0
 
   name              = "/aws/otel/${var.cluster_name}/logs"
   retention_in_days = var.otel_log_retention_days
