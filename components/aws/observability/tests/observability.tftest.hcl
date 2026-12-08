@@ -780,6 +780,25 @@ run "a_floor_cluster_pages_on_a_critical_falco_event" {
   }
 }
 
+run "a_floor_cluster_without_alarms_keeps_its_log_group" {
+  command = plan
+
+  variables {
+    observability_tier    = "floor"
+    enable_cluster_alarms = false
+  }
+
+  assert {
+    condition = (
+      length(aws_cloudwatch_log_group.otel_logs) == 1
+      && length(aws_cloudwatch_log_metric_filter.falco_critical_events) == 0
+      && length(aws_cloudwatch_metric_alarm.falco_critical_event) == 0
+      && length(aws_cloudwatch_metric_alarm.falco_critical_count) == 0
+    )
+    error_message = "the log group must follow the tier alone, so turning the alarms on never meets a group the gateway created, and the filter and both alarms must need enable_cluster_alarms"
+  }
+}
+
 run "a_full_cluster_leaves_falco_to_its_grafana_rule" {
   command = plan
 

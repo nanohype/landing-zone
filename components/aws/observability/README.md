@@ -2,7 +2,7 @@
 
 A cluster's CloudWatch alarms, the composite alarms that carry their notifications, the severity topics and the `<cluster>-overview` dashboard ([docs/operations.md, Cluster and Infrastructure Monitoring](../../../docs/operations.md#cluster-and-infrastructure-monitoring)).
 
-On a floor-tier cluster (`observability_tier = "floor"`), where no Grafana rule is evaluated, it also pages on a Falco detection at Critical or above while `enable_cluster_alarms` is on. A metric filter on the gateway's log group, which this component creates, counts the event records of Falco's own container and pages the critical topic. Falco's rule-match counter in `Platform/OTel` opens a ticket as a backup, because a gateway restart re-sends its old counts ([docs/operations.md, Falco detections](../../../docs/operations.md#falco-detections)).
+On a floor-tier cluster (`observability_tier = "floor"`), where no Grafana rule is evaluated, it also pages on a Falco detection at Critical or above while `enable_cluster_alarms` is on. A metric filter on the gateway's log group, which this component creates on every floor-tier cluster, counts the event records of Falco's own container and pages the critical topic. Falco's rule-match counter in `Platform/OTel` opens a ticket as a backup, because a gateway restart re-sends its old counts ([docs/operations.md, Falco detections](../../../docs/operations.md#falco-detections)).
 
 ## Inputs and outputs
 
