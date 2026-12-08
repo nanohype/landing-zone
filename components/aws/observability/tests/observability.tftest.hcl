@@ -683,6 +683,45 @@ run "a_floor_cluster_pages_on_a_critical_falco_event" {
     error_message = "the metric filter must read Falco's container and its priority, got ${aws_cloudwatch_log_metric_filter.falco_critical_events[0].pattern}"
   }
 
+  # contracts/falco-floor-page.json is eks-gitops' record of how the floor
+  # gateway writes Falco's records, vendored byte for byte (scripts/vendored.json,
+  # and scripts/vendored-drift.py against its source). eks-gitops holds the
+  # gateway to it; this repository's half is that the page reads that group, by
+  # that container on each record's resource, in that form: raw_log off and
+  # Falco's JSON as the body, the only form the pattern's selector and regex meet.
+  assert {
+    condition = (
+      aws_cloudwatch_log_group.otel_logs[0].name == replace(jsondecode(file("${path.module}/../../../contracts/falco-floor-page.json")).logGroup, "<cluster>", var.cluster_name)
+      && aws_cloudwatch_log_metric_filter.falco_critical_events[0].log_group_name == aws_cloudwatch_log_group.otel_logs[0].name
+      && strcontains(aws_cloudwatch_log_metric_filter.falco_critical_events[0].pattern, "$.resource.['${jsondecode(file("${path.module}/../../../contracts/falco-floor-page.json")).containerAttribute}'] = \"${jsondecode(file("${path.module}/../../../contracts/falco-floor-page.json")).container}\"")
+      && jsondecode(file("${path.module}/../../../contracts/falco-floor-page.json")).rawLog == false
+      && jsondecode(file("${path.module}/../../../contracts/falco-floor-page.json")).jsonOutput == true
+    )
+    error_message = "the page must read the group, the container attribute and the record form contracts/falco-floor-page.json records the floor gateway writing"
+  }
+
+  # contracts/falco-floor-alarm.json is eks-gitops' record of where the floor
+  # gateway writes Falco's rule-match counter, vendored the same way. This
+  # repository's half is that the ticket's query reads that metric in that
+  # namespace, by those dimensions, at exactly those priorities of Falco's eight.
+  assert {
+    condition = (
+      one(aws_cloudwatch_metric_alarm.falco_critical_count[0].metric_query[*].expression) == join(" ", concat(
+        [
+          "SELECT SUM(${jsondecode(file("${path.module}/../../../contracts/falco-floor-alarm.json")).metric}) FROM \"${jsondecode(file("${path.module}/../../../contracts/falco-floor-alarm.json")).namespace}\"",
+          "WHERE ClusterName = '${var.cluster_name}'",
+        ],
+        [
+          for p in ["0", "1", "2", "3", "4", "5", "6", "7"] : "AND priority != '${p}'"
+          if !contains(jsondecode(file("${path.module}/../../../contracts/falco-floor-alarm.json")).priorities, p)
+        ],
+      ))
+      && contains(jsondecode(file("${path.module}/../../../contracts/falco-floor-alarm.json")).dimensions, "ClusterName")
+      && contains(jsondecode(file("${path.module}/../../../contracts/falco-floor-alarm.json")).dimensions, "priority")
+    )
+    error_message = "the ticket must query the metric, namespace, dimensions and priorities contracts/falco-floor-alarm.json records the floor gateway writing"
+  }
+
   # tests/falco-metric-filter.json is the input of aws logs test-metric-filter,
   # which docs/operations.md runs against CloudWatch before a first floor-tier
   # apply: this pattern, and three records exactly as the floor gateway writes

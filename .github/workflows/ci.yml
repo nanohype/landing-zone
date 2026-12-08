@@ -1185,6 +1185,31 @@ jobs:
       - run: python3 scripts/check-state-key-docs.py
       - run: python3 scripts/check-state-key-docs.py --self-test
 
+  # scripts/vendored.json records each file copied here byte for byte from
+  # another repository: eks-gitops' two Falco contracts, which say what the
+  # floor tier's page and ticket in components/aws/observability read where
+  # the floor gateway writes them. Each repository holds its own half to its
+  # own copy, so a contract changed there and not copied here would leave both
+  # halves passing against different files. The id-masking gate holds each copy
+  # to its record, offline. This compares each record with its source's
+  # default branch, so a change on either side fails here.
+  vendored-drift:
+    name: Vendored Files Are Their Source's Current Copy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Compare every vendored file with its source
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/vendored-drift.py
+      - run: python3 scripts/vendored-drift.py --self-test
+
   # A provider runs inside every plan and apply, with the run's credentials.
   # scripts/provider-vulns.py scans the binary each lock file installs, with
   # govulncheck, and fails on the two findings this repository can act on: a
@@ -1703,6 +1728,7 @@ jobs:
         documented-oidc-trust,
         state-key-docs,
         provider-vulns,
+        vendored-drift,
         component-docs,
         drift-workflow,
         region-consistency,

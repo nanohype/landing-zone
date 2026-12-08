@@ -192,6 +192,11 @@ tasks:
     cmds:
       - python3 scripts/provider-vulns.py
 
+  vendored-drift:
+    desc: Compare every vendored file with its source repository's default branch, as CI's vendored-drift job does (needs the network)
+    cmds:
+      - python3 scripts/vendored-drift.py
+
   # === Planning ===
 
   plan:
