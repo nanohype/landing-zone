@@ -1204,11 +1204,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
+      # The self-test first: it is offline, and a finding below would skip it.
+      - run: python3 scripts/vendored-drift.py --self-test
       - name: Compare every vendored file with its source
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/vendored-drift.py
-      - run: python3 scripts/vendored-drift.py --self-test
 
   # A provider runs inside every plan and apply, with the run's credentials.
   # scripts/provider-vulns.py scans the binary each lock file installs, with
