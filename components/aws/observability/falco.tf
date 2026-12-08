@@ -6,12 +6,15 @@
 # detection pages through this alarm. The cluster's OpenTelemetry gateway writes
 # Falco's falcosecurity_falco_rules_matches_total to the Platform/OTel namespace
 # through its awsemf exporter, one series per rule and node, and the query sums
-# every series at priority 0 (Emergency), 1 (Alert) or 2 (Critical). Metrics
-# Insights' WHERE takes = and != only, so it excludes priorities 3 to 7 rather
-# than naming 0 to 2.
+# every series at priority 0 (Emergency), 1 (Alert) or 2 (Critical). The
+# Metrics Insights query reference lists =, != and AND as the operators WHERE
+# takes, with no OR or IN, so the query excludes priorities 3 to 7 rather than
+# naming 0 to 2.
 #
-# Like the cluster alarms above, it carries no action of its own: the critical
-# composite ORs it in and pages once.
+# It pages on its own, through the critical topic, rather than through the
+# critical composite. A composite notifies only when its state changes, so one
+# already in ALARM for a hard-down cluster or a burning SLO, which can last
+# hours, would swallow a detection.
 #
 # What it cannot see: awsemf sends a counter as its change since the last point
 # it saw, and by default keeps a new series' first point as that baseline rather
@@ -41,8 +44,11 @@ resource "aws_cloudwatch_metric_alarm" "falco_critical_detection" {
   threshold           = 1
 
   # A cluster with no detection writes no point, so missing data is the healthy
-  # case here, unlike the agent-fed alarms above.
+  # case here, unlike the agent-fed alarms.
   treat_missing_data = "notBreaching"
+
+  alarm_actions = [local.topic_arns.critical]
+  ok_actions    = [local.topic_arns.info]
 
   metric_query {
     id          = "detections"

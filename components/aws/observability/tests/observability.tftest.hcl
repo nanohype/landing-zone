@@ -655,8 +655,10 @@ run "adopt_mode_rejects_a_paging_parameter" {
 #
 # A floor-tier cluster evaluates no Grafana rules, so a Falco detection at
 # Critical or above pages through a CloudWatch alarm on the Metrics Insights sum of
-# every rule-and-node series, ORed into the critical composite. A full-tier
-# cluster's Grafana rule pages it, so there the alarm does not exist.
+# every rule-and-node series. It pages through the critical topic itself, not the
+# critical composite, which notifies only on a change of state and so would
+# swallow a detection while already in ALARM. A full-tier cluster's Grafana rule
+# pages it, so there the alarm does not exist.
 
 run "a_floor_cluster_pages_on_a_critical_falco_detection" {
   command = plan
@@ -683,13 +685,16 @@ run "a_floor_cluster_pages_on_a_critical_falco_detection" {
   }
 
   assert {
-    condition     = try(length(aws_cloudwatch_metric_alarm.falco_critical_detection[0].alarm_actions), 0) == 0
-    error_message = "the Falco alarm must carry no action of its own: the critical composite pages"
+    condition = (
+      aws_cloudwatch_metric_alarm.falco_critical_detection[0].alarm_actions == toset([aws_sns_topic.critical[0].arn])
+      && aws_cloudwatch_metric_alarm.falco_critical_detection[0].ok_actions == toset([aws_sns_topic.info[0].arn])
+    )
+    error_message = "the Falco alarm must page through the critical topic itself, and clear to info"
   }
 
   assert {
-    condition     = strcontains(aws_cloudwatch_composite_alarm.cluster_health_critical[0].alarm_rule, "ALARM(\"development-platform-falco-critical-detection\")")
-    error_message = "the critical composite must OR the Falco alarm in"
+    condition     = !strcontains(aws_cloudwatch_composite_alarm.cluster_health_critical[0].alarm_rule, "falco")
+    error_message = "the critical composite must not OR the Falco alarm in: it pages on its own, and would page twice"
   }
 }
 

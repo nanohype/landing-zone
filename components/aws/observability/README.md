@@ -2,7 +2,7 @@
 
 A cluster's CloudWatch alarms, the composite alarms that carry their notifications, the severity topics and the `<cluster>-overview` dashboard ([docs/operations.md, Cluster and Infrastructure Monitoring](../../../docs/operations.md#cluster-and-infrastructure-monitoring)).
 
-On a floor-tier cluster (`observability_tier = "floor"`), it also pages on a Falco detection at Critical or above, which a full-tier cluster pages on through its Grafana rule. The alarm sums Falco's `falcosecurity_falco_rules_matches_total` across every rule-and-node series the cluster's OpenTelemetry gateway writes to the `Platform/OTel` namespace, at priorities 0 (Emergency) to 2 (Critical), and the critical composite ORs it in. The first detection of each rule on each node does not reach CloudWatch ([docs/operations.md, Falco detections](../../../docs/operations.md#falco-detections)).
+On a floor-tier cluster (`observability_tier = "floor"`), it also pages on a Falco detection at Critical or above, which a full-tier cluster pages on through its Grafana rule. The alarm sums Falco's `falcosecurity_falco_rules_matches_total` across every rule-and-node series the cluster's OpenTelemetry gateway writes to the `Platform/OTel` namespace, at priorities 0 (Emergency) to 2 (Critical), and pages through the critical topic itself. The first detection of each rule on each node does not reach CloudWatch ([docs/operations.md, Falco detections](../../../docs/operations.md#falco-detections)).
 
 ## Inputs and outputs
 

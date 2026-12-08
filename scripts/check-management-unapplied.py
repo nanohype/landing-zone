@@ -24,6 +24,9 @@ parses it, so a YAML comment is not one. No such string may:
   - compare a value to `org` or `management` with = or == (a jq or shell filter
     such as drift.yml's `.env == "org"`, or an assignment such as
     ENVIRONMENT=org). != is an exclusion and passes.
+  - select `org` or `management` positively, as a quoted list element
+    (IN("staging", "org"), any(. == "x"; "org")) or a regex alternative
+    (test("staging|org")).
 
 What it does not catch: a glob or an expression that would reach those trees
 without naming them, such as a discovery over live/aws/*/*/* with no
@@ -61,6 +64,10 @@ RULES = (
     (re.compile(r"/(?:management|org)(?=[/\"'\s;)}]|$)"), "names a management or org path segment"),
     (re.compile(r"""(?<![!<>=])==?\s*["']?(?:org|management)["']?(?![\w-])"""),
      "compares a value to org or management, as a leaf filter or an assignment would"),
+    (re.compile(r"""(?<!!=)(?<!!= )(?<![=\w-])["'](?:org|management)["'](?=\s*[,)\]])"""),
+     "selects org or management from a list, as IN(...) or any(...) would"),
+    (re.compile(r"""(?<=[|(])(?:org|management)(?=[|)"'])|(?<=["'(])(?:org|management)(?=\|)"""),
+     "selects org or management in a regex alternation, as test(...) would"),
 )
 REFUSED_VALUES = {"management": "the management account", "org": "the org environment"}
 
@@ -154,6 +161,12 @@ CASES: list[tuple[str, dict[str, str], int, str]] = [
      "is 'org', the org environment"),
     ("drift's filter widened to org fails",
      {"deploy.yml": DEPLOY.replace('.env != "org"', '.env == "org"')}, 1, "compares a value to org"),
+    ("a quoted org in an IN list fails",
+     {"deploy.yml": DEPLOY.replace('.env != "org"', '.env | IN("production", "staging", "org")')}, 1,
+     "selects org or management from a list"),
+    ("org in a regex alternation fails",
+     {"deploy.yml": DEPLOY.replace('select(.env != "org")', 'select(.env | test("^(staging|production|org)$"))')}, 1,
+     "selects org or management in a regex alternation"),
     ("an env value of management fails",
      {"deploy.yml": DEPLOY.replace("jobs:\n  plan:\n", "jobs:\n  plan:\n    env:\n      ACCOUNT: management\n")}, 1,
      "is 'management', the management account"),

@@ -453,7 +453,7 @@ resource "aws_cloudwatch_composite_alarm" "cluster_health_critical" {
   count = var.enable_cluster_alarms ? 1 : 0
 
   alarm_name        = "${var.cluster_name}-health-critical"
-  alarm_description = "Critical cluster-health rollup — API server 5xx, failed/not-ready nodes, or on a floor-tier cluster a Falco detection at Critical or above. One page for a hard-down cluster."
+  alarm_description = "Critical cluster-health rollup — API server 5xx or failed/not-ready nodes. One page for a hard-down cluster."
   alarm_actions     = [local.topic_arns.critical]
   ok_actions        = [local.topic_arns.info]
 
@@ -469,8 +469,6 @@ resource "aws_cloudwatch_composite_alarm" "cluster_health_critical" {
       for key, c in aws_cloudwatch_composite_alarm.slo_burn :
       "ALARM(\"${c.alarm_name}\")" if local.slo_burn_windows[key].severity == "critical"
     ],
-    # falco.tf: a floor-tier cluster's Falco detections at Critical or above.
-    [for a in aws_cloudwatch_metric_alarm.falco_critical_detection : "ALARM(\"${a.alarm_name}\")"],
   ))
 
   tags = local.alarm_tags.critical
