@@ -653,14 +653,14 @@ run "adopt_mode_rejects_a_paging_parameter" {
 
 # ── Falco detections on a floor-tier cluster ──
 #
-# A floor-tier cluster evaluates no Grafana rules, so a Falco detection at
-# Critical or above pages through a CloudWatch alarm on the Metrics Insights sum of
-# every rule-and-node series. It pages through the critical topic itself, not the
-# critical composite, which notifies only on a change of state and so would
-# swallow a detection while already in ALARM. A full-tier cluster's Grafana rule
-# pages it, so there the alarm does not exist.
+# A floor-tier cluster evaluates no Grafana rules. Falco's event records page,
+# through a metric filter on the gateway's log group: one record per detection,
+# whatever happens to the gateway. Falco's rule-match counter tickets, as a
+# backup: a gateway restart re-sends its old counts. Each alarm notifies on its
+# own topic, since a composite already in ALARM would swallow a detection. A
+# full-tier cluster's Grafana rule pages instead, so there none of it exists.
 
-run "a_floor_cluster_pages_on_a_critical_falco_detection" {
+run "a_floor_cluster_pages_on_a_critical_falco_event" {
   command = plan
 
   variables {
@@ -669,32 +669,58 @@ run "a_floor_cluster_pages_on_a_critical_falco_detection" {
 
   assert {
     condition = (
-      one(aws_cloudwatch_metric_alarm.falco_critical_detection[0].metric_query[*].expression)
+      aws_cloudwatch_log_group.otel_logs[0].name == "/aws/otel/development-platform/logs"
+      && aws_cloudwatch_log_group.otel_logs[0].retention_in_days == 30
+    )
+    error_message = "the component must create the gateway's log group, so the metric filter has one to read, with its retention"
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_log_metric_filter.falco_critical_events[0].log_group_name == "/aws/otel/development-platform/logs"
+      && aws_cloudwatch_log_metric_filter.falco_critical_events[0].pattern == "%priority\\x5C?\\x22:\\x5C?\\x22Emergency\\x5C?\\x22|priority\\x5C?\\x22:\\x5C?\\x22Alert\\x5C?\\x22|priority\\x5C?\\x22:\\x5C?\\x22Critical\\x5C?\\x22%"
+    )
+    error_message = "the metric filter must match a Falco record at Emergency, Alert or Critical, its quotes escaped or not, got ${aws_cloudwatch_log_metric_filter.falco_critical_events[0].pattern}"
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.falco_critical_event[0].metric_name == "development-platform-falco-critical-events"
+      && aws_cloudwatch_metric_alarm.falco_critical_event[0].namespace == "Platform/Falco"
+      && aws_cloudwatch_metric_alarm.falco_critical_event[0].statistic == "Sum"
+      && aws_cloudwatch_metric_alarm.falco_critical_event[0].threshold == 1
+      && aws_cloudwatch_metric_alarm.falco_critical_event[0].treat_missing_data == "notBreaching"
+    )
+    error_message = "one Falco event must breach the page, and a minute with none must not"
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.falco_critical_event[0].alarm_actions == toset([aws_sns_topic.critical[0].arn])
+      && aws_cloudwatch_metric_alarm.falco_critical_event[0].ok_actions == toset([aws_sns_topic.info[0].arn])
+    )
+    error_message = "a Falco event must page through the critical topic itself, and clear to info"
+  }
+
+  assert {
+    condition = (
+      one(aws_cloudwatch_metric_alarm.falco_critical_count[0].metric_query[*].expression)
       == "SELECT SUM(falcosecurity_falco_rules_matches_total) FROM \"Platform/OTel\" WHERE ClusterName = 'development-platform' AND priority != '3' AND priority != '4' AND priority != '5' AND priority != '6' AND priority != '7'"
     )
-    error_message = "the alarm must sum Falco's rule matches across every series of this cluster at priorities 0 to 2, got ${jsonencode(aws_cloudwatch_metric_alarm.falco_critical_detection[0].metric_query[*].expression)}"
+    error_message = "the backup must sum Falco's rule matches across every series of this cluster at priorities 0 to 2"
   }
 
   assert {
     condition = (
-      aws_cloudwatch_metric_alarm.falco_critical_detection[0].threshold == 1
-      && aws_cloudwatch_metric_alarm.falco_critical_detection[0].comparison_operator == "GreaterThanOrEqualToThreshold"
-      && aws_cloudwatch_metric_alarm.falco_critical_detection[0].treat_missing_data == "notBreaching"
+      aws_cloudwatch_metric_alarm.falco_critical_count[0].alarm_actions == toset([aws_sns_topic.warning[0].arn])
+      && aws_cloudwatch_metric_alarm.falco_critical_count[0].ok_actions == toset([aws_sns_topic.info[0].arn])
     )
-    error_message = "one detection must breach, and a period with none (no data) must not"
-  }
-
-  assert {
-    condition = (
-      aws_cloudwatch_metric_alarm.falco_critical_detection[0].alarm_actions == toset([aws_sns_topic.critical[0].arn])
-      && aws_cloudwatch_metric_alarm.falco_critical_detection[0].ok_actions == toset([aws_sns_topic.info[0].arn])
-    )
-    error_message = "the Falco alarm must page through the critical topic itself, and clear to info"
+    error_message = "the counter must ticket through the warning topic, not page: a gateway restart re-sends its old counts"
   }
 
   assert {
     condition     = !strcontains(aws_cloudwatch_composite_alarm.cluster_health_critical[0].alarm_rule, "falco")
-    error_message = "the critical composite must not OR the Falco alarm in: it pages on its own, and would page twice"
+    error_message = "the critical composite must not OR a Falco alarm in: each notifies on its own"
   }
 }
 
@@ -706,13 +732,13 @@ run "a_full_cluster_leaves_falco_to_its_grafana_rule" {
   }
 
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.falco_critical_detection) == 0
-    error_message = "a full-tier cluster must not alarm on Falco in CloudWatch: its Grafana rule pages, and a second alarm would page twice"
-  }
-
-  assert {
-    condition     = !strcontains(aws_cloudwatch_composite_alarm.cluster_health_critical[0].alarm_rule, "falco")
-    error_message = "a full-tier cluster's critical composite must not name a Falco alarm"
+    condition = (
+      length(aws_cloudwatch_log_group.otel_logs) == 0
+      && length(aws_cloudwatch_log_metric_filter.falco_critical_events) == 0
+      && length(aws_cloudwatch_metric_alarm.falco_critical_event) == 0
+      && length(aws_cloudwatch_metric_alarm.falco_critical_count) == 0
+    )
+    error_message = "a full-tier cluster must not alarm on Falco in CloudWatch, or own the gateway's log group: its Grafana rule pages, and the gateway creates the group"
   }
 }
 
@@ -724,4 +750,14 @@ run "an_unknown_tier_is_refused" {
   }
 
   expect_failures = [var.observability_tier]
+}
+
+run "a_retention_cloudwatch_does_not_accept_is_refused" {
+  command = plan
+
+  variables {
+    otel_log_retention_days = 45
+  }
+
+  expect_failures = [var.otel_log_retention_days]
 }

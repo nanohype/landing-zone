@@ -35,6 +35,17 @@ variable "observability_tier" {
   }
 }
 
+variable "otel_log_retention_days" {
+  description = "On a floor-tier cluster, how many days this component keeps /aws/otel/<cluster_name>/logs, the log group the cluster's OpenTelemetry gateway writes to and Falco's page reads. It creates the group there, so the gateway's exporter should leave its own log_retention unset. On a full-tier cluster the gateway creates the group, and this is not read."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.otel_log_retention_days)
+    error_message = "otel_log_retention_days must be a retention CloudWatch Logs accepts: 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288 or 3653."
+  }
+}
+
 variable "observability_mode" {
   description = <<-EOT
     create — this component owns its alert delivery: it builds its own severity SNS topics,
