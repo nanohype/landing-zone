@@ -1188,13 +1188,13 @@ jobs:
   # scripts/vendored.json records each file copied here byte for byte from
   # another repository: eks-gitops' two Falco contracts, which say what the
   # floor tier's page and ticket in components/aws/observability read where
-  # the floor gateway writes them. Each repository holds its own half to its
-  # own copy, so a contract changed there and not copied here would leave both
-  # halves passing against different files. The id-masking gate holds each copy
-  # to its record, offline. This compares each record with its source's
-  # default branch, so a change on either side fails here.
-  vendored-drift:
-    name: Vendored Files Are Their Source's Current Copy
+  # the floor gateway writes them, and which the observability test holds
+  # falco.tf to. This holds each copy to its source at the commit its record
+  # names, so the record is honest and the run depends on nothing that moves.
+  # Whether a source has moved on since is vendored-sources.yml's scheduled
+  # question, not a merge's.
+  vendored-sources:
+    name: Vendored Files Are Their Source At Its Recorded Commit
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1205,11 +1205,11 @@ jobs:
         with:
           python-version: "3.12"
       # The self-test first: it is offline, and a finding below would skip it.
-      - run: python3 scripts/vendored-drift.py --self-test
-      - name: Compare every vendored file with its source
+      - run: python3 scripts/vendored-sources.py --self-test
+      - name: Compare every vendored file with its source at the recorded commit
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/vendored-drift.py
+        run: python3 scripts/vendored-sources.py
 
   # A provider runs inside every plan and apply, with the run's credentials.
   # scripts/provider-vulns.py scans the binary each lock file installs, with
@@ -1729,7 +1729,7 @@ jobs:
         documented-oidc-trust,
         state-key-docs,
         provider-vulns,
-        vendored-drift,
+        vendored-sources,
         component-docs,
         drift-workflow,
         region-consistency,

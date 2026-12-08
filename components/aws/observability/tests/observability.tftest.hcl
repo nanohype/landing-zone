@@ -685,7 +685,7 @@ run "a_floor_cluster_pages_on_a_critical_falco_event" {
 
   # contracts/falco-floor-page.json is eks-gitops' record of how the floor
   # gateway writes Falco's records, vendored byte for byte (scripts/vendored.json,
-  # and scripts/vendored-drift.py against its source). eks-gitops holds the
+  # and scripts/vendored-sources.py against its source). eks-gitops holds the
   # gateway to it; this repository's half is that the page reads that group, by
   # that container on each record's resource, in that form: raw_log off and
   # Falco's JSON as the body, the only form the pattern's selector and regex meet.
