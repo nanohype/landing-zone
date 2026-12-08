@@ -358,6 +358,18 @@ run "tenants_repo_ssh_url_registers_a_read_only_deploy_key" {
   }
 }
 
+# ── Hubble's certificates come from certgen in the cluster, not from the render. ──
+# eks-gitops' addons-networking issues them the same way from its first sync on,
+# and on the hub, which nothing reconciles, certgen is what renews them.
+run "hubble_certificates_are_issued_in_the_cluster" {
+  command = plan
+
+  assert {
+    condition     = yamldecode(helm_release.cilium.values[0]).hubble.tls.auto.method == "cronJob"
+    error_message = "Cilium's bootstrap values must set hubble.tls.auto.method = cronJob, as eks-gitops' addons-networking does"
+  }
+}
+
 # ── tenants repo as an HTTPS URL: the same repository and owner as the SSH form. ──
 run "tenants_repo_https_url_names_the_same_repository" {
   command = plan
