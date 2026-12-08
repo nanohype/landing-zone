@@ -49,6 +49,7 @@ import email.message
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -62,6 +63,10 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 RECORD_REL = "scripts/vendored.json"
 RECORD_KEYS = ("repo", "path", "commit", "sha256")
+# A full commit SHA, never a branch or a tag: the pinned check reads the source at
+# this ref, and a ref that moves would make it follow the source after all.
+COMMIT = re.compile(r"[0-9a-f]{40}")
+DIGEST = re.compile(r"[0-9a-f]{64}")
 GITHUB_API = "https://api.github.com"
 HTTP_TIMEOUT = 60
 ATTEMPTS = 3
@@ -123,11 +128,19 @@ def records(root: Path) -> tuple[list[tuple[str, dict[str, str]]], list[str]]:
     out: list[tuple[str, dict[str, str]]] = []
     findings: list[str] = []
     for rel, entry in sorted(loaded.items()):
-        if isinstance(entry, dict) and all(isinstance(entry.get(k), str) and entry[k] for k in RECORD_KEYS):
-            out.append((rel, {k: entry[k] for k in RECORD_KEYS}))
-        else:
+        if not (isinstance(entry, dict)
+                and all(isinstance(entry.get(k), str) and entry[k] for k in RECORD_KEYS)):
             findings.append(f"{RECORD_REL}: the record for {rel} does not name its "
                             f"{', '.join(RECORD_KEYS)}, so it cannot be checked.")
+        elif not COMMIT.fullmatch(entry["commit"]):
+            findings.append(f"{RECORD_REL}: the record for {rel} names {entry['commit']!r} as its "
+                            "commit, not a full 40-character commit SHA, so the pinned check would "
+                            "follow wherever that ref moves.")
+        elif not DIGEST.fullmatch(entry["sha256"]):
+            findings.append(f"{RECORD_REL}: the record for {rel} holds {entry['sha256']!r} as its "
+                            "SHA-256, not 64 lowercase hexadecimal digits, so no copy can match it.")
+        else:
+            out.append((rel, {k: entry[k] for k in RECORD_KEYS}))
     return out, findings
 
 
@@ -285,6 +298,13 @@ def self_test() -> int:
         ("a record file that is not JSON", False, None, "{", source, serve({}), 1, "could not be read as JSON"),
         ("a record without its digest", True, {"contracts/c.json": {**record, "sha256": ""}}, None,
          source, serve({}), 1, "does not name its"),
+        ("a record naming a branch as its commit", False, {"contracts/c.json": {**record, "commit": "main"}},
+         None, source, serve({}), 1, "not a full 40-character commit SHA"),
+        ("a record naming a short commit", False, {"contracts/c.json": {**record, "commit": commit[:12]}},
+         None, source, serve({}), 1, "not a full 40-character commit SHA"),
+        ("a record whose digest is not SHA-256 hex", True,
+         {"contracts/c.json": {**record, "sha256": digest.upper()}}, None, source, serve({}), 1,
+         "not 64 lowercase hexadecimal digits"),
     ]
     with tempfile.TemporaryDirectory(prefix="vendored-sources-self-test-") as tmp:
         for name, behind, recorded, raw, copy, get, want, said in planted:
@@ -382,7 +402,8 @@ def self_test() -> int:
     print(f"vendored-sources self-test passed ({cases} cases: a copy that is or is not its source at "
           "the recorded commit, edited or gone, whatever the source has done since; a source that "
           "has or has not moved on, or is gone; a source unreadable either way; a record file "
-          "missing, empty, not JSON or incomplete; and the fetch's retries, token, ref and raw-file "
+          "missing, empty, not JSON or incomplete; a record naming a branch or a short commit, or "
+          "a digest that is not SHA-256 hex; and the fetch's retries, token, ref and raw-file "
           "request)")
     return 0
 

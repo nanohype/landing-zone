@@ -431,6 +431,8 @@ A plan role in an account that holds `staging` or `production` reads that accoun
 
 **Behavior:** Runs `scripts/vendored-sources.py` with `--behind`. For each record in `scripts/vendored.json`, it reads the source on its repository's default branch through the GitHub API, and fails when that source no longer hashes to the record's SHA-256, or is gone. CI's **vendored-sources** job holds each copy to the commit its record names, so a merge here never waits on a change in another repository; this run is where that change shows.
 
+**Who hears of it:** a failed scheduled run notifies through GitHub's own notifications for scheduled workflows, which go to the account that last changed this workflow's `cron`. A dispatched run notifies whoever dispatched it. Nothing here opens an issue, so the workflow reads the repository and writes nothing.
+
 **On a failure:** open a pull request that copies the source here byte for byte, moves its record in `scripts/vendored.json` to the source's new commit, and holds this repository's half to what it now says: for the Falco contracts, `components/aws/observability/tests`. Locally, `task vendored-sources:behind` asks the same question.
 
 ## Tenant Management
