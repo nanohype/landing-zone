@@ -27,4 +27,11 @@ inputs = {
   # thing you would use to fix the teardown.
   trusted_account_ids  = []
   max_session_duration = 3600
+
+  # The account's alert recipients, held in its SSM parameter store rather than
+  # here (docs/operations.md, Alert recipients). Assuming the role pages
+  # the on-call and emails the alert address.
+  # The plan fails while a named parameter is missing.
+  paging_endpoint_parameter = "/eks-agent-platform/staging/alerts/pager_url"
+  alert_email_parameter     = "/eks-agent-platform/staging/alerts/email"
 }

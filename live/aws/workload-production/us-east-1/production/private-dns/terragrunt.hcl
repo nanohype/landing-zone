@@ -7,6 +7,13 @@ include "envcommon" {
   merge_strategy = "deep"
 }
 
+locals {
+  # This environment's public domain, supplied at deploy time rather than written
+  # in this public repository (docs/operations.md, Domains). Unset, it is empty,
+  # and the plan refuses it.
+  domain = get_env("DNS_DOMAIN", "")
+}
+
 inputs = {
   # create: this account owns its private zone and associates it with its own cluster
   # VPC (vpc_id comes from the same-account network leaf via envcommon). external-dns
@@ -17,5 +24,5 @@ inputs = {
   # network account RAM-shares — is at live/aws/reference-adopt/, outside every
   # workload account. See the README there for why.
   dns_mode      = "create"
-  private_zones = ["internal.example.com"]
+  private_zones = ["internal.${local.domain}"]
 }

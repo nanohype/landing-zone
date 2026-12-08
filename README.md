@@ -84,6 +84,7 @@ landing-zone/
 │       ├── workload-identity/    # EKS Pod Identity role factory
 │       ├── eks-vpc-endpoints/    # Private endpoint set (create-mode network + shared-network)
 │       ├── vpc-flow-logs/        # Flow-log destination + delivery role for both VPC owners
+│       ├── alert-recipients/     # An account's pager URL and alert email, from SSM, onto its topics
 │       └── aurora-instances/     # The zone of each Aurora instance (druid, tenant-substrate)
 ├── scripts/
 │   └── init-backend-aws.sh

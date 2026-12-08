@@ -889,6 +889,26 @@ jobs:
           python-version: "3.12"
       - run: python3 scripts/check-backup-coverage.py
 
+  # An SNS topic with no subscription takes every publish and delivers it nowhere,
+  # and nothing in AWS reports that; a budget threshold with no recipient is refused
+  # only at apply. The recipients live in each account's SSM parameter store, out of
+  # this public repository, so what the tree holds is that every production leaf
+  # names them: a named parameter that is missing fails the plan, an unnamed one
+  # fails nothing.
+  production-alert-recipients:
+    name: Every Production Alert Has A Recipient
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: python3 scripts/check-production-alert-recipients.py
+      - run: python3 scripts/check-production-alert-recipients.py --self-test
+
   # A job with no timeout-minutes inherits GitHub's 360-minute default, which is a
   # six-hour bill for a job that stopped making progress. On drift.yml's weekday
   # schedule a hung run is still holding a runner when the next one starts, so the
@@ -1291,6 +1311,24 @@ jobs:
           python-version: "3.12"
       - run: python3 scripts/check-tenant-schema-readers.py
 
+  # The deploy documents are the order an operator applies by hand, and nothing that
+  # runs a plan reads them. Both had put cluster-bootstrap ahead of the cluster-addons,
+  # dns and managed-monitoring leaves it reads, so following either failed
+  # cluster-bootstrap's plan on a first deploy.
+  deploy-order:
+    name: Deploy Order Follows The Leaves
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: python3 scripts/check-deploy-order.py
+      - run: python3 scripts/check-deploy-order.py --self-test
+
   # The e2e run's zero-billable assertion at teardown is the reason that script is
   # trusted, and it can only see what the run created. tenant-substrate — every
   # Aurora cluster, cache, table, bucket and queue a tenant declares — was in
@@ -1402,6 +1440,20 @@ jobs:
             exit 1
           fi
           echo "AWS_ROLE_ARN and TERRAGRUNT_ACCOUNT_ID are set at neither repository nor organization level, as a secret or as a variable."
+
+      - name: Require DNS_DOMAIN to be an environment variable only
+        # Each environment's domain is the DNS_DOMAIN variable on its own GitHub
+        # Environment. A repository or organization variable of that name would be
+        # inherited by every environment without its own, and one environment's
+        # domain planned into another's account.
+        env:
+          INHERITED_DNS_DOMAIN: ${{ vars.DNS_DOMAIN != '' }}
+        run: |
+          if [ "$INHERITED_DNS_DOMAIN" != "false" ]; then
+            echo "::error title=DNS_DOMAIN is a repository or organization variable::DNS_DOMAIN is set as a repository or organization variable, which every environment without its own would inherit, so one environment's domain would be planned into another's account. Delete a repository variable (gh variable delete DNS_DOMAIN --repo <owner>/<repo>); for an organization variable, narrow its repository access so this repository no longer sees it, or delete it (gh variable delete DNS_DOMAIN --org <org>) if nothing else uses it. Set it on the plan environment instead, as the development domain (see docs/operations.md, Domains)."
+            exit 1
+          fi
+          echo "DNS_DOMAIN is set at neither repository nor organization level."
 
   plan:
     name: Plan (${{ matrix.cloud }}/${{ matrix.env }}/${{ matrix.component }})
@@ -1576,9 +1628,16 @@ jobs:
         # command, init included, so a backend or variable needing a value
         # fails the plan at once instead of holding it. A failure still exits
         # non-zero and fails the build.
+        #
+        # DNS_DOMAIN is the development domain, the plan environment's
+        # DNS_DOMAIN variable. The dns and private-dns leaves read it, so it stays
+        # out of this public repository, and refuse it empty at plan
+        # (docs/operations.md, Domains). It names a zone and never an account, so it
+        # is a variable, which scripts/workflow-id-masking.toml allows here.
         env:
           TERRAGRUNT_ACCOUNT_ID: ${{ secrets.TERRAGRUNT_ACCOUNT_ID }}
           TF_INPUT: "false"
+          DNS_DOMAIN: ${{ vars.DNS_DOMAIN }}
         run: terragrunt run --non-interactive -- plan -input=false -lock=false -no-color
 
   merge-gate:
@@ -1616,7 +1675,9 @@ jobs:
         version-coverage,
         workflow-budgets,
         backup-coverage,
+        production-alert-recipients,
         named-paths,
+        deploy-order,
         network-deadlines,
         fleet-ceiling-parity,
         bash-portability,

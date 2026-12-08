@@ -106,3 +106,36 @@ run "rejects_malformed_organization_id" {
 
   expect_failures = [var.organization_id]
 }
+
+# The fleet paging parameter: the central critical and warning topics subscribe
+# the URL it holds, and info subscribes nothing.
+run "paging_parameter_subscribes_the_central_critical_and_warning_topics" {
+  command = plan
+
+  variables {
+    paging_endpoint_parameter = "/eks-agent-platform/shared/alerts/pager_url"
+  }
+
+  override_data {
+    target = module.alert_recipients.data.aws_ssm_parameter.paging_endpoint[0]
+    values = {
+      type  = "String"
+      value = "https://events.example.com/integration/abc123/enqueue"
+    }
+  }
+
+  assert {
+    condition     = toset(keys(module.alert_recipients.paged_topic_arns)) == toset(["critical", "warning"])
+    error_message = "the fleet paging URL must subscribe exactly the critical and warning topics"
+  }
+}
+
+run "paging_parameter_must_be_a_parameter_name" {
+  command = plan
+
+  variables {
+    paging_endpoint_parameter = "shared/alerts/pager_url"
+  }
+
+  expect_failures = [var.paging_endpoint_parameter]
+}

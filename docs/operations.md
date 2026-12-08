@@ -27,9 +27,29 @@ task plan ACCOUNT=management REGION=us-east-1 ENVIRONMENT=org COMPONENT=org-iden
 task apply ACCOUNT=management REGION=us-east-1 ENVIRONMENT=org COMPONENT=org-identity
 ```
 
+### Domains
+
+No environment's domain is written in this repository. The `dns` and `private-dns` leaves read it from the `DNS_DOMAIN` environment variable, and both components refuse an empty domain at plan, so a run that leaves it unset fails there rather than planning a zone for an empty name. Each environment has its own: `example.org` for production, say, with `staging.example.org` and `development.example.org` for the others. The `dns` leaf creates that public zone and a wildcard certificate for it. The `private-dns` leaf creates the private zone `internal.<domain>`, which resolves only inside the cluster VPC.
+
+Where each run reads it:
+
+- **deploy.yml and destroy.yml**: the `DNS_DOMAIN` variable on the GitHub Environment they run in. Set it on each of `development`, `staging` and `production`, for example `gh variable set DNS_DOMAIN --env production --body example.org --repo nanohype/landing-zone`. Their `refuse-inherited-config` job fails while a repository- or organization-level `DNS_DOMAIN` exists, because every environment without its own would inherit it. deploy.yml's apply job passes the same variable as its plan job, because OpenTofu refuses to apply a saved plan when a variable's value differs from the one the plan saved.
+- **ci.yml's plan job**: the `plan` environment's `DNS_DOMAIN`, which is the development domain. Set it beside that environment's `AWS_ROLE_ARN` and `TERRAGRUNT_ACCOUNT_ID`.
+- **drift.yml**: the `drift` environment serves every account, so its `DRIFT_DNS_DOMAINS` variable maps each environment to its domain, for example `gh variable set DRIFT_DNS_DOMAINS --env drift --body '{"staging":"staging.example.org","production":"example.org"}' --repo nanohype/landing-zone`. A leaf whose environment the map lacks fails its plan, and the run reports it as a drift check error.
+- **A local run**: the shell. `export DNS_DOMAIN=<the environment's domain>` before planning or applying that environment's `dns` or `private-dns` leaf, or the whole environment. Keep it exported through the apply of a saved plan, for the reason above.
+
+The domain is not secret. Certificate Transparency logs publish it once ACM issues the certificate, and plans and Actions logs show it. It stays out of the tree so that the tree names no estate. None of the four workflows masks it, and `scripts/workflow-id-masking.toml` allows the two variables in the jobs that hold AWS credentials, because neither can carry an account id.
+
+**Delegating the zone.** The first apply of an environment's `dns` leaf creates the zone, then waits up to 75 minutes for ACM to validate the wildcard certificate. ACM validates only once the domain resolves through the new zone. While the apply waits, point the domain at the zone:
+
+1. Read the zone's name servers in the Route 53 console, or with `aws route53 list-hosted-zones-by-name --dns-name <domain>` and then `aws route53 get-hosted-zone --id <zone id> --query DelegationSet.NameServers`.
+2. Set them at the registrar, or for a subdomain such as `staging.example.org`, as an NS record in the parent zone.
+
+If the apply times out before the delegation resolves, plan and apply the leaf again once it does.
+
 ## Deployment Order
 
-For a from-scratch deployment, components must be applied in dependency order: `network -> cluster -> workloads + standalone`.
+For a from-scratch deployment, apply each component after every component its leaves depend on, in the order below.
 
 ### Organization (run first, once)
 
@@ -47,32 +67,40 @@ Order within the org layer is flexible -- these components have no inter-depende
 ### Per Environment (development -> staging -> production)
 
 ```
-1. network                    (create mode by default; adopt mode participates in a shared VPC)
-2. cluster
-3. cluster-bootstrap          (depends on cluster)
-4. cluster-addons             (depends on cluster)
-5. secrets                    (depends on cluster)
-6. observability              (depends on cluster)
-7. bedrock-guardrail          (standalone; the account's agent-platform guardrail, which agent-iam reads)
-8. agent-iam                  (depends on cluster + secrets + bedrock-guardrail; mints the operator role + tenant boundary)
-9. druid                      (depends on network + cluster)
-10. pipeline                  (depends on network + cluster)
-11. governance                (depends on cluster)
-12. private-dns               (depends on cluster)
-13. managed-monitoring        (depends on cluster; the environment's own AMP/AMG workspaces)
-14. tenant-substrate          (depends on network + cluster; provisions each tenant's declared datastores)
-15. cost                      (standalone)
-16. dns                       (standalone)
+1. network                    (standalone; create mode by default, adopt mode participates in a shared VPC)
+2. cluster                    (depends on network)
+3. cluster-addons             (depends on cluster)
+4. secrets                    (depends on cluster)
+5. observability              (depends on cluster)
+6. managed-monitoring         (depends on cluster + observability; observability in staging and production only. The environment's own AMP/AMG workspaces)
+7. dns                        (standalone; the environment's public zone and wildcard certificate)
+8. cluster-bootstrap          (depends on network + cluster + cluster-addons + dns + managed-monitoring)
+9. bedrock-guardrail          (standalone; the account's agent-platform guardrail, which agent-iam reads)
+10. agent-iam                 (depends on cluster + secrets + bedrock-guardrail; mints the operator role + tenant boundary)
+11. druid                     (depends on network + cluster)
+12. pipeline                  (depends on network + cluster)
+13. governance                (depends on cluster)
+14. private-dns               (depends on network)
+15. tenant-substrate          (depends on network + cluster; provisions each tenant's declared datastores)
+16. cost                      (standalone)
 17. backup                    (standalone)
 18. break-glass               (standalone)
 19. service-quotas            (standalone)
 20. model-import              (standalone; environment+account+region-scoped Bedrock import substrate)
 ```
 
-Steps 3-13 can run in parallel within their dependency tier; `tenant-substrate` (14) provisions a
-tenant's declared datastores, its `var.tenants` map rendered from the Platform CRs — the operator
-owns the tenant IAM + Pod Identity (see [First-time AWS Deploy](first-deploy-aws.md)). Steps 15-20
-can run at any time.
+A step needs only the components its entry names, so steps whose dependencies have applied can
+run in parallel, and a standalone step can run at any point before the first step that names it:
+`dns` before `cluster-bootstrap`, `bedrock-guardrail` before `agent-iam`. `tenant-substrate`
+provisions a tenant's declared datastores, its `var.tenants` map rendered from the Platform CRs —
+the operator owns the tenant IAM + Pod Identity (see [First-time AWS Deploy](first-deploy-aws.md)).
+
+`scripts/check-deploy-order.py` holds this list to the leaves: each step comes after every
+component its leaves depend on in any workload environment, and its entry names exactly those
+components, or says it is standalone. It holds the first-deploy guide's sequence to the same
+dependencies, so a new dependency, or a reorder that breaks one, fails CI.
+
+Amazon Managed Grafana authenticates through IAM Identity Center (`managed-monitoring`'s `amg_authentication_providers` defaults to `["AWS_SSO"]`), so Identity Center must be enabled for the organization before an environment's `managed-monitoring` applies. `cluster-bootstrap` waits on `managed-monitoring` in every workload environment and on the hub. Without Identity Center the Grafana workspace fails to create, `cluster-bootstrap` cannot apply (`run --all` skips it), and the cluster gets neither Cilium nor ArgoCD.
 
 Every component in that list has a live root in **all three** workload environments, so the
 sequence is the same everywhere and `run --all` resolves it.
@@ -142,6 +170,7 @@ Using `task apply ACCOUNT=<account> REGION=<region> ENVIRONMENT=<env>` (without 
 | **tenant-schema-readers** | Runs `scripts/check-tenant-schema-readers.py` -- every field a `tenants` object type declares must be read by a resource in that component. A field with no reader is a control an operator can set, sees accepted, and believes is in force. |
 | **name-lengths** | Runs `scripts/check-name-lengths.py` -- every IAM role, user, policy and instance-profile name and every S3 bucket name the tree composes, and the name inputs of the registry modules it lists, must fit AWS's limit for every value the root's `length()` validations accept. AWS refuses an over-long name at apply, after a plan that showed nothing, with the resources ahead of it already created. It also holds each input envcommon fills from another root's output (`cluster_name = dependency.cluster.outputs.cluster_name`) within what the producing root's validations accept, so the producer refuses at its own plan a name its consumer would refuse after the producer is built. |
 | **role-boundaries** | Runs `scripts/check-role-boundaries.py` -- every IAM role the tree creates must carry a permissions boundary its component controls: an `aws_iam_role` or `aws_iam_user` resource, every call into a module whose roles read a boundary input, and every role a registry module call switches on (`REGISTRY_ROLES`: the eks cluster and node-group roles, both karpenter roles, the rds-aurora monitoring role, the vpc flow-log role, an s3-bucket file system's role). The boundary must resolve, through locals and conditionals, to the component's boundary input (`permissions_boundary_arn`, or a prefixed one such as `cluster_permissions_boundary_arn`) or to a boundary policy the component creates itself. A role created without one plans, applies and works, and the fleet roles' CreateRole gate then refuses it in a vend, after a plan that showed nothing. |
+| **deploy-order** | Runs `scripts/check-deploy-order.py` -- the [deployment order](#deployment-order) applies each component after every component its workload leaves depend on, in any environment, and each entry names exactly those components or says it is standalone; `docs/first-deploy-aws.md` applies each component after what it depends on. Both documents had put `cluster-bootstrap` ahead of the `cluster-addons`, `dns` and `managed-monitoring` leaves it reads, so following either failed its plan. |
 | **gate-coverage** | Runs `scripts/gate-coverage.py`: every gate and every self-test under coverage.py, `check-gates-detect.py`'s controls included as subprocesses, then holds each Python script under `scripts/` to the line and branch floor `scripts/gate-coverage.toml` sets (75% and 60%; a script held higher is listed there with its reason). A line no run reaches is a check that has never fired, which an edit can delete with every job green. A gate or self-test that fails fails the job. |
 | **typecheck** | Runs mypy (`mypy.ini`) over every Python script under `scripts/`, with the PyYAML stubs and coverage.py installed so it sees through their imports. A type error in a gate is a crash on the path that reaches it, which is often the refusal the gate exists for. nanohype/eks-gitops vendors `scripts/check-workflow-id-masking.py` and `scripts/mask-aws-ids.py` and type-checks them under its own mypy, at the version pinned here. |
 | **workflow-id-masking** | Runs `scripts/check-workflow-id-masking.py` against this repository's policy, `scripts/workflow-id-masking.toml`, and the self-tests of both it and `scripts/mask-aws-ids.sh` -- every AWS account id and role ARN a workflow reads is a secret on the environment its job declares, never a variable, and reaches a step only whole; the first step that receives one runs the mask script as its first command, unconditionally; none reaches a workflow- or job-level env, `run:` text or an action input ahead of the mask; and each workflow refuses a name it reads as a secret while it is a variable at any level, or a secret at repository or organization level. See [Account ids in the Actions logs](#account-ids-in-the-actions-logs). |
@@ -338,7 +367,7 @@ The OIDC provider and both roles are account-global, so each account gets exactl
 1. **Add the leaf** at `live/aws/<account>/us-east-1/<env>/github-oidc/terragrunt.hcl`, modelled on the `workload-development` one, with `github_repos = ["landing-zone"]`, the deploy-role setting from the table, and the plan role left on (`create_plan_role` defaults to true) with `plan_allowed_subject_claims = ["environment:drift"]`. Do not copy its `managed_policy_arns`: a staging or production deploy role is granted on its own decision, and `AdministratorAccess` is refused there too unless `create_permissions_boundary` (or `permissions_boundary_arn`) is set. The component refuses anything else in these accounts, whichever environment directory the leaf sits in: the default `["environment:plan"]` is the development trust, and a second repository in `github_repos` would trust that repository's `drift` environment too, which has no branch policy; both fail the plan rather than ship.
 2. **Create or reference the OIDC provider.** AWS allows one provider per issuer per account. If the account has none for `token.actions.githubusercontent.com` (check with `aws iam list-open-id-connect-providers` under that account's credentials), leave `create_oidc_provider` at its default `true`; if it already has one, set `create_oidc_provider = false` and the component references it.
 3. **Apply it locally with that account's credentials**, the same way as the `org` components: `TERRAGRUNT_ACCOUNT_ID=<that account's id> AWS_PROFILE=<that account's profile> task apply ACCOUNT=<account> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=github-oidc`. Neither deploy.yml nor drift.yml can apply it: the role it creates is the one they would need.
-4. **Record the plan role, once the account's leaves are applied.** Read it with `terragrunt output -raw plan_role_arn` in the leaf directory, and add it to the `DRIFT_PLAN_ROLE_ARNS` secret on the `drift` environment under the account directory's name (edit the local JSON file and re-run the `gh secret set` command above; a secret cannot be read back) only after that account's `staging` and `production` leaves have been applied. An entry arms every one of the account's leaves at once: a leaf never applied plans as all creates and files a `Drift detected` issue (about twenty for a workload account), and one whose dependencies have no state yet fails and files a `drift-error` issue. The next run after the entry is added plans that account's leaves; until then they are listed as skipped.
+4. **Record the plan role, once the account's leaves are applied.** Read it with `terragrunt output -raw plan_role_arn` in the leaf directory, and add it to the `DRIFT_PLAN_ROLE_ARNS` secret on the `drift` environment under the account directory's name (edit the local JSON file and re-run the `gh secret set` command above; a secret cannot be read back) only after that account's `staging` and `production` leaves have been applied. An entry arms every one of the account's leaves at once: a leaf never applied plans as all creates and files a `Drift detected` issue (about twenty for a workload account), and one whose dependencies have no state yet fails and files a `drift-error` issue. The next run after the entry is added plans that account's leaves; until then they are listed as skipped. An account that holds `dns` or `private-dns` leaves also needs its environment's domain in `DRIFT_DNS_DOMAINS` ([Domains](#domains)), or those two leaves' plans fail as drift check errors.
 5. **Turn drift.yml on, after the first account's entry.** Run `gh workflow enable drift.yml --repo nanohype/landing-zone`, then check that `gh api repos/nanohype/landing-zone/actions/workflows/drift.yml --jq .state` prints `active`. The next scheduled run plans every account with an entry and lists the rest as skipped. Each later account needs only step 4.
 
 The leaf itself is a `staging` or `production` leaf, so once it exists drift.yml plans it too, with the plan role it created.
@@ -445,11 +474,43 @@ component for the full schema:
 
 ### Cluster and Infrastructure Monitoring
 
-The `observability` component creates each cluster's CloudWatch alarms (API server 5xx, failed nodes, node CPU and memory, and API server SLO burn rates) with configurable thresholds, two composite alarms that carry every notification, and the `<cluster>-overview` dashboard. In `create` mode it also builds the critical, warning and info SNS topics they publish to, and the critical and warning topics email the addresses in `alert_email_endpoints`, the only subscription it makes. [RB-009](runbooks.md#rb-009-cluster-alarms) covers each alarm, where it routes and what to check first.
+The `observability` component creates each cluster's CloudWatch alarms (API server 5xx, failed nodes, node CPU and memory, and API server SLO burn rates) with configurable thresholds, two composite alarms that carry every notification, and the `<cluster>-overview` dashboard. In `create` mode it also builds the critical, warning and info SNS topics they publish to. The critical and warning topics page the integration URL the account's paging parameter holds, where the leaf names it in `paging_endpoint_parameter` (see [Alert recipients](#alert-recipients)), and email any addresses in `alert_email_endpoints`. [RB-009](runbooks.md#rb-009-cluster-alarms) covers each alarm, where it routes and what to check first.
 
 ### Budget Alerts
 
-The `cost` component creates AWS Budgets alerts at configurable thresholds (e.g., 50%, 80%, 100% of `monthly_budget_limit`) plus Cost Anomaly Detection. Notifications go to `budget_alert_emails`.
+The `cost` component creates AWS Budgets alerts at configurable thresholds (e.g., 50%, 80%, 100% of `monthly_budget_limit`) plus Cost Anomaly Detection. Every threshold and the anomaly subscription email the address in the account's alert email parameter, named in `alert_email_parameter` (see [Alert recipients](#alert-recipients)), and any addresses in `budget_alert_emails`. `org-cost` does the same for the organization's budget, from the management account's parameter.
+
+### Alert recipients
+
+Who an alert reaches is an estate value, and this repository is public, so no recipient is written in it. Each account holds its recipients as SSM `String` parameters the owner writes once, and the leaves name them:
+
+| Parameter | Holds | Named by | Accounts that name it |
+|---|---|---|---|
+| `/eks-agent-platform/<env>/alerts/pager_url` | The paging service's HTTPS integration URL | `paging_endpoint_parameter` on `observability` (its critical and warning topics), `shared-observability` (the central topics an adopt-mode cluster publishes to), `break-glass` (assuming the role) and `org-security` (high-severity GuardDuty and critical Security Hub findings) | `workload-production`, `workload-staging`, `shared-services`, `management` |
+| `/eks-agent-platform/<env>/alerts/email` | One email address | `alert_email_parameter` on `cost` and `org-cost` (every budget threshold, the anomaly subscription and, in `cost`, the cost-alerts topic), `backup` (failed backup, copy and restore-test jobs), `service-quotas` (quotas near their limit), `break-glass` and `org-security` | `workload-production`, `workload-staging`, `workload-development`, `management` |
+
+`<env>` is the leaf's environment: `production`, `staging`, `development`, `shared` or `org`. Development names no pager: its cluster alarms are off, managed-monitoring routes Alertmanager to the topics only in staging and production, and its break-glass alert emails rather than pages. Every component reads and subscribes the parameters through one module, `modules/aws/alert-recipients`, which holds the checks below.
+
+Write an account's parameters before the first plan of a leaf that names them, because the plan reads them and fails while one is missing. Under that account's credentials:
+
+```bash
+aws ssm put-parameter --cli-input-json \
+  '{"Type": "String", "Name": "/eks-agent-platform/<env>/alerts/email", "Value": "<address>"}'
+aws ssm put-parameter --cli-input-json \
+  '{"Type": "String", "Name": "/eks-agent-platform/<env>/alerts/pager_url", "Value": "https://<integration URL>"}'
+```
+
+The value goes in `--cli-input-json` rather than `--value`, because AWS CLI v1 fetches a `--value` that starts with `https://` and stores the page it returns. To change a recipient, add `"Overwrite": true` to the JSON and apply the leaves that name the parameter.
+
+What refuses a wrong recipient:
+
+- **The plan**, when a named parameter is missing, is a `SecureString`, holds a pager URL that is not `https://`, or holds anything but one email address. A `SecureString` is refused because the read-only plan and drift roles hold no `kms:Decrypt`: the deploy role would plan it and drift would not.
+- **`cost` and `org-cost`**, when a budget threshold or anomaly detection has no recipient at all. AWS Budgets refuses such a notification only at apply.
+- **`scripts/check-production-alert-recipients.py`**, in CI, when an alerting leaf in `production` or in the management account's `org` names no recipient. `observability`, `break-glass` and `org-security` must name the paging parameter; `cost`, `org-cost`, `backup` and `service-quotas` the email parameter or a literal list. In adopt mode it requires the paging parameter on every `shared-observability` leaf instead of on `observability`.
+
+The paging subscription waits for the service to confirm it, so an apply against an endpoint that never confirms fails rather than leaving a subscription that delivers nothing. Each message names the topic it came from, so the paging service can page on critical and open a ticket on warning. AWS Budgets and Cost Anomaly Detection email the address directly.
+
+No plan shows the values: the data sources mark them sensitive. Any principal in the account allowed `ssm:GetParameter` can read them, the read-only plan role included. The URL is also in the subscription, which SNS returns to anyone allowed to list the topic's subscriptions, and in the leaf's state, so a `SecureString` would hide it from no one who cannot already read those.
 
 ### Quota Alerts (service-quotas)
 

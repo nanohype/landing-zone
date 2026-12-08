@@ -9,6 +9,22 @@ locals {
   })
 }
 
+# The account's alert email, from the parameter this account holds
+# (docs/operations.md, Alert recipients). AWS Budgets and Cost Anomaly
+# Detection email it directly, and the cost-alerts topic subscribes it.
+module "alert_recipients" {
+  source = "../../../modules/aws/alert-recipients"
+
+  alert_email_parameter = var.alert_email_parameter
+  emailed_topic_arns    = { cost_alerts = aws_sns_topic.cost_alerts.arn }
+}
+
+locals {
+  # Every budget recipient: the leaf's literal addresses, then the account's
+  # parameter.
+  alert_emails = concat(var.budget_alert_emails, module.alert_recipients.alert_emails)
+}
+
 ################################################################################
 # AWS Budget
 ################################################################################
@@ -28,6 +44,10 @@ resource "aws_budgets_budget" "monthly" {
     # escape for a literal opening brace, the whole expression becomes text, and
     # the filter matches a tag value no resource carries. format() keeps them
     # apart — the verb resolves, the separator does not.
+    #
+    # The filter matches only once Environment is an active cost allocation tag,
+    # which org-cost's cost_allocation_tag_keys sets in the management account.
+    # Until then the budget sees $0 and never alerts.
     values = [format("user:Environment$%s", var.environment)]
   }
 
@@ -38,7 +58,7 @@ resource "aws_budgets_budget" "monthly" {
       threshold                  = notification.value
       threshold_type             = "PERCENTAGE"
       notification_type          = notification.value >= 100 ? "ACTUAL" : "FORECASTED"
-      subscriber_email_addresses = var.budget_alert_emails
+      subscriber_email_addresses = local.alert_emails
     }
   }
 }
@@ -77,6 +97,16 @@ resource "aws_ce_anomaly_subscription" "this" {
     content {
       type    = "EMAIL"
       address = subscriber.value
+    }
+  }
+
+  # The account's parameter, keyed by the input rather than by the address, which
+  # is sensitive.
+  dynamic "subscriber" {
+    for_each = var.alert_email_parameter != "" ? ["alert_email_parameter"] : []
+    content {
+      type    = "EMAIL"
+      address = module.alert_recipients.alert_emails[0]
     }
   }
 }

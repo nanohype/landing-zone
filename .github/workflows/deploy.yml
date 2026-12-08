@@ -111,6 +111,20 @@ jobs:
           fi
           echo "DEPLOY_ROLE_ARN and DEPLOY_ACCOUNT_ID are set at neither repository nor organization level, as a secret or as a variable."
 
+      - name: Require DNS_DOMAIN to be an environment variable only
+        # Each environment's domain is the DNS_DOMAIN variable on its own GitHub
+        # Environment. A repository or organization variable of that name would be
+        # inherited by every environment without its own, and one environment's
+        # domain planned into another's account.
+        env:
+          INHERITED_DNS_DOMAIN: ${{ vars.DNS_DOMAIN != '' }}
+        run: |
+          if [ "$INHERITED_DNS_DOMAIN" != "false" ]; then
+            echo "::error title=DNS_DOMAIN is a repository or organization variable::DNS_DOMAIN is set as a repository or organization variable, which every environment without its own would inherit, so one environment's domain would be planned into another's account. Delete a repository variable (gh variable delete DNS_DOMAIN --repo <owner>/<repo>); for an organization variable, narrow its repository access so this repository no longer sees it, or delete it (gh variable delete DNS_DOMAIN --org <org>) if nothing else uses it. Set it on each environment instead (see docs/operations.md, Domains)."
+            exit 1
+          fi
+          echo "DNS_DOMAIN is set at neither repository nor organization level."
+
   # An apply takes one component. A saved plan fixes its inputs when it is
   # made, so a run applying several units' saved plans would apply a unit's plan
   # against the outputs an earlier unit in the same run had just changed. Each
@@ -349,12 +363,19 @@ jobs:
         # values come from. --expected-bucket-owner makes S3 refuse the write
         # unless that account owns the bucket. The plan's key and SHA-256 reach
         # the apply job as job outputs, and neither holds an account id.
+        #
+        # DNS_DOMAIN is this environment's public domain, the GitHub Environment's
+        # DNS_DOMAIN variable. The dns and private-dns leaves read it, so it stays
+        # out of this public repository, and refuse it empty at plan
+        # (docs/operations.md, Domains). It names a zone and never an account, so it
+        # is a variable, which scripts/workflow-id-masking.toml allows here.
         env:
           TERRAGRUNT_ACCOUNT_ID: ${{ secrets.DEPLOY_ACCOUNT_ID }}
           COMPONENT: ${{ inputs.component }}
           ACTION: ${{ inputs.action }}
           REGION: ${{ inputs.region }}
           TARGET_ENV: ${{ inputs.environment }}
+          DNS_DOMAIN: ${{ vars.DNS_DOMAIN }}
           MOCK_OUTPUTS_IN_PLAN: "false"
           TF_INPUT: "false"
         run: |
@@ -527,6 +548,10 @@ jobs:
           TERRAGRUNT_ACCOUNT_ID: ${{ secrets.DEPLOY_ACCOUNT_ID }}
           COMPONENT: ${{ inputs.component }}
           REGION: ${{ inputs.region }}
+          # The domain the plan was made with. Terragrunt hands the leaf's inputs to
+          # tofu again, and tofu refuses to apply a saved plan with a variable whose
+          # value differs from the one the plan saved.
+          DNS_DOMAIN: ${{ vars.DNS_DOMAIN }}
           PLAN_KEY: ${{ needs.plan.outputs.plan_key }}
           PLAN_SHA256: ${{ needs.plan.outputs.plan_sha256 }}
           TF_INPUT: "false"

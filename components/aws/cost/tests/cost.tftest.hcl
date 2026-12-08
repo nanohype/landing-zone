@@ -102,3 +102,84 @@ run "budget_cost_filter_resolves_the_environment" {
     error_message = "monthly budget cost_filter must resolve the environment into user:Environment$<environment>, not carry the text of an unevaluated template"
   }
 }
+
+# The alert email parameter is a recipient of every budget notification and of the
+# anomaly subscription, so a leaf needs no address of its own. The checks on the
+# parameter itself are modules/aws/alert-recipients' tests.
+run "alert_email_parameter_reaches_every_budget_and_anomaly_alert" {
+  command = plan
+
+  variables {
+    budget_alert_emails   = []
+    alert_email_parameter = "/eks-agent-platform/production/alerts/email"
+  }
+
+  override_data {
+    target = module.alert_recipients.data.aws_ssm_parameter.alert_email[0]
+    values = {
+      type  = "String"
+      value = "on-call@example.com"
+    }
+  }
+
+  assert {
+    condition = alltrue([
+      for n in aws_budgets_budget.monthly.notification :
+      toset(n.subscriber_email_addresses) == toset(["on-call@example.com"])
+    ])
+    error_message = "every budget notification must reach the address the parameter holds"
+  }
+
+  assert {
+    condition = (
+      length(aws_ce_anomaly_subscription.this[0].subscriber) == 1
+      && alltrue([
+        for s in aws_ce_anomaly_subscription.this[0].subscriber :
+        s.type == "EMAIL" && s.address == "on-call@example.com"
+      ])
+    )
+    error_message = "the anomaly subscription must email the address the parameter holds"
+  }
+
+  assert {
+    condition = (
+      length(module.alert_recipients.emailed_topic_arns) == 1
+      && module.alert_recipients.emailed_topic_arns["cost_alerts"] == aws_sns_topic.cost_alerts.arn
+    )
+    error_message = "the cost-alerts topic must email the address the parameter holds"
+  }
+}
+
+# A threshold with nobody to tell: AWS Budgets refuses the notification, but only at
+# apply, so the plan refuses it first.
+run "a_budget_threshold_without_a_recipient_is_refused" {
+  command = plan
+
+  variables {
+    budget_alert_emails      = []
+    enable_anomaly_detection = false
+  }
+
+  expect_failures = [var.budget_alert_thresholds]
+}
+
+run "anomaly_detection_without_a_recipient_is_refused" {
+  command = plan
+
+  variables {
+    budget_alert_emails     = []
+    budget_alert_thresholds = []
+  }
+
+  expect_failures = [var.enable_anomaly_detection]
+}
+
+run "alert_email_parameter_must_be_a_parameter_name" {
+  command = plan
+
+  variables {
+    alert_email_parameter = "on-call@example.com"
+  }
+
+  expect_failures = [var.alert_email_parameter]
+}

@@ -567,3 +567,86 @@ run "three_day_window_is_rendered_as_consecutive_daily_evaluations" {
     error_message = "the 3d window must require 3 of 3 daily datapoints — with datapoints_to_alarm below evaluation_periods it fires on a single bad day, which is a different and much noisier alert than the standard's"
   }
 }
+
+# The paging parameter: the critical and warning topics subscribe the URL it
+# holds, each on its own tier's topic, and info subscribes nothing. The topics
+# get distinct ARNs so a subscription on the wrong tier shows. How a
+# subscription is made, and the checks on the parameter itself, are
+# modules/aws/alert-recipients' tests.
+run "paging_parameter_subscribes_the_critical_and_warning_topics" {
+  command = plan
+
+  variables {
+    paging_endpoint_parameter = "/eks-agent-platform/production/alerts/pager_url"
+  }
+
+  override_resource {
+    target = aws_sns_topic.critical[0]
+    values = {
+      arn = "arn:aws:sns:us-east-1:123456789012:development-platform-alerts-critical"
+    }
+  }
+
+  override_resource {
+    target = aws_sns_topic.warning[0]
+    values = {
+      arn = "arn:aws:sns:us-east-1:123456789012:development-platform-alerts-warning"
+    }
+  }
+
+  override_data {
+    target = module.alert_recipients.data.aws_ssm_parameter.paging_endpoint[0]
+    values = {
+      type  = "String"
+      value = "https://events.example.com/integration/abc123/enqueue"
+    }
+  }
+
+  assert {
+    condition = (
+      length(module.alert_recipients.paged_topic_arns) == 2
+      && module.alert_recipients.paged_topic_arns["critical"] == aws_sns_topic.critical[0].arn
+      && module.alert_recipients.paged_topic_arns["warning"] == aws_sns_topic.warning[0].arn
+    )
+    error_message = "the paging URL must subscribe the critical and warning topics, each on its own tier; info pages no one"
+  }
+}
+
+# No parameter named, no paging subscription and no parameter read: a development
+# leaf plans without the account holding one.
+run "no_paging_parameter_subscribes_nothing" {
+  command = plan
+
+  assert {
+    condition     = length(module.alert_recipients.paged_topic_arns) == 0
+    error_message = "with no paging_endpoint_parameter, nothing may be subscribed"
+  }
+}
+
+run "paging_parameter_must_be_a_parameter_name" {
+  command = plan
+
+  variables {
+    paging_endpoint_parameter = "https://events.example.com/integration/abc123/enqueue"
+  }
+
+  expect_failures = [var.paging_endpoint_parameter]
+}
+
+# In adopt mode the topics are shared-observability's: a paging parameter here would
+# subscribe nothing, so it is refused rather than accepted and ignored.
+run "adopt_mode_rejects_a_paging_parameter" {
+  command = plan
+
+  variables {
+    observability_mode = "adopt"
+    adopt_topic_arns = {
+      critical = "arn:aws:sns:us-east-1:777777777777:platform-fleet-alerts-critical"
+      warning  = "arn:aws:sns:us-east-1:777777777777:platform-fleet-alerts-warning"
+      info     = "arn:aws:sns:us-east-1:777777777777:platform-fleet-alerts-info"
+    }
+    paging_endpoint_parameter = "/eks-agent-platform/production/alerts/pager_url"
+  }
+
+  expect_failures = [var.paging_endpoint_parameter]
+}

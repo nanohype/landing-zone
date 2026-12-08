@@ -60,6 +60,24 @@ locals {
 }
 
 ################################################################################
+# Cost allocation tags
+#
+# A user-defined tag reaches Cost Explorer and the CUR only once it is activated
+# here, in the management account. AWS lists a key only after a resource carrying
+# it has billed, and the provider reads the key back after activating it, so a key
+# that has not billed yet fails the apply. A key belongs in
+# cost_allocation_tag_keys once it has billed, not before. Removing one
+# deactivates it.
+################################################################################
+
+resource "aws_ce_cost_allocation_tag" "this" {
+  for_each = toset(var.cost_allocation_tag_keys)
+
+  tag_key = each.value
+  status  = "Active"
+}
+
+################################################################################
 # Cost Categories
 ################################################################################
 
@@ -87,6 +105,21 @@ resource "aws_ce_cost_category" "this" {
   tags = local.tags
 }
 
+# The account's alert email, from the parameter this account holds
+# (docs/operations.md, Alert recipients). AWS Budgets and Cost Anomaly
+# Detection email it directly.
+module "alert_recipients" {
+  source = "../../../modules/aws/alert-recipients"
+
+  alert_email_parameter = var.alert_email_parameter
+}
+
+locals {
+  # Every budget recipient: the leaf's literal addresses, then the account's
+  # parameter.
+  alert_emails = concat(var.budget_alert_emails, module.alert_recipients.alert_emails)
+}
+
 ################################################################################
 # Org-Wide Monthly Budget
 ################################################################################
@@ -105,7 +138,7 @@ resource "aws_budgets_budget" "org_monthly" {
       threshold                  = notification.value
       threshold_type             = "PERCENTAGE"
       notification_type          = notification.value >= 100 ? "ACTUAL" : "FORECASTED"
-      subscriber_email_addresses = var.budget_alert_emails
+      subscriber_email_addresses = local.alert_emails
     }
   }
 }
@@ -171,6 +204,16 @@ resource "aws_ce_anomaly_subscription" "this" {
     content {
       type    = "EMAIL"
       address = subscriber.value
+    }
+  }
+
+  # The account's parameter, keyed by the input rather than by the address, which
+  # is sensitive.
+  dynamic "subscriber" {
+    for_each = var.alert_email_parameter != "" ? ["alert_email_parameter"] : []
+    content {
+      type    = "EMAIL"
+      address = module.alert_recipients.alert_emails[0]
     }
   }
 }

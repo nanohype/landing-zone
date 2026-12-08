@@ -771,3 +771,91 @@ run "a_guardrail_arn_with_a_version_is_refused" {
 
   expect_failures = [var.bedrock_guardrail_arn]
 }
+
+# Tenant tags are not enforced by default: neither the boundary nor the operator
+# policy carries a tag condition, so nothing changes until a leaf turns it on.
+run "tenant_tags_are_not_enforced_by_default" {
+  command = plan
+
+  assert {
+    condition     = !strcontains(aws_iam_policy.tenant_boundary.policy, "aws:ResourceTag/PlatformId")
+    error_message = "with enforce_tenant_tags off, the tenant boundary must not condition anything on aws:ResourceTag/PlatformId"
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(aws_iam_role_policy.operator.policy).Statement : s
+      if contains(["DenyMintedRolesWithoutPlatformId", "DenyRetaggingMintedRoleIdentity"], try(s.Sid, ""))
+    ]) == 0
+    error_message = "with enforce_tenant_tags off, the operator policy must carry neither tag deny"
+  }
+}
+
+# Enforced: the boundary refuses a minted role any listed action on a resource
+# tagged with another Platform's PlatformId, and only where the resource carries
+# the tag; the operator may neither mint a role without a PlatformId nor change a
+# minted role's identity tags, while the kill switch's tags stay writable.
+run "enforced_tenant_tags_hold_minted_roles_to_their_platform" {
+  command = plan
+
+  variables {
+    enforce_tenant_tags = true
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(aws_iam_policy.tenant_boundary.policy).Statement : s
+      if try(s.Sid, "") == "DenyOtherPlatformsResources"
+      && s.Effect == "Deny"
+      && s.Resource == "*"
+      && s.Condition == {
+        StringNotEquals = { "aws:ResourceTag/PlatformId" = "$${aws:PrincipalTag/PlatformId}" }
+        Null            = { "aws:ResourceTag/PlatformId" = "false" }
+      }
+    ]) == 1
+    error_message = "the tenant boundary must deny a resource whose PlatformId differs from the role's own, and only one that carries the tag (Null guard)"
+  }
+
+  assert {
+    condition = alltrue([
+      for prefix in ["dynamodb:", "sqs:", "secretsmanager:", "kms:", "logs:", "s3:", "scheduler:", "bedrock:"] :
+      anytrue([
+        for a in one([for s in jsondecode(aws_iam_policy.tenant_boundary.policy).Statement : s.Action if try(s.Sid, "") == "DenyOtherPlatformsResources"]) :
+        startswith(a, prefix)
+      ])
+    ])
+    error_message = "the tag deny must reach every data-plane service in the tenant ceiling whose resources carry tags: DynamoDB, SQS, Secrets Manager, KMS, Logs, S3, Scheduler and Bedrock"
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(aws_iam_role_policy.operator.policy).Statement : s
+      if try(s.Sid, "") == "DenyMintedRolesWithoutPlatformId"
+      && s.Effect == "Deny"
+      && s.Action == ["iam:CreateRole"]
+      && s.Condition == { Null = { "aws:RequestTag/PlatformId" = "true" } }
+      && contains(s.Resource, "arn:aws:iam::123456789012:role/*-scheduler-invoke")
+    ]) == 1
+    error_message = "the operator must be refused CreateRole on a role it mints unless the request tags it with a PlatformId"
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(aws_iam_role_policy.operator.policy).Statement : s
+      if try(s.Sid, "") == "DenyRetaggingMintedRoleIdentity"
+      && s.Effect == "Deny"
+      && toset(s.Action) == toset(["iam:TagRole", "iam:UntagRole"])
+      && toset(s.Condition["ForAnyValue:StringEquals"]["aws:TagKeys"]) == toset(["PlatformId", "Tenant", "Team", "Persona", "Component"])
+      && s.Condition.Null == { "aws:ResourceTag/PlatformId" = "false" }
+    ]) == 1
+    error_message = "the operator must be refused changing or removing a minted role's identity tags, and only on a role that already carries a PlatformId, so CreateRole's own tagging goes through"
+  }
+
+  assert {
+    condition = !anytrue([
+      for s in jsondecode(aws_iam_role_policy.operator.policy).Statement :
+      anytrue([for k in try(s.Condition["ForAnyValue:StringEquals"]["aws:TagKeys"], []) : startswith(k, "platform.nanohype.dev/")])
+    ])
+    error_message = "the kill switch's platform.nanohype.dev/* tags must stay writable on a minted role"
+  }
+}

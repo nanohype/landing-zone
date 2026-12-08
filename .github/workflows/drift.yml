@@ -442,6 +442,8 @@ jobs:
           ACCOUNT_ID: ${{ steps.role.outputs.account_id }}
           CREDS_OUTCOME: ${{ steps.creds.outcome }}
           ACCOUNT_DIR: ${{ matrix.account }}
+          LEAF_ENV: ${{ matrix.env }}
+          DRIFT_DNS_DOMAINS: ${{ vars.DRIFT_DNS_DOMAINS }}
           TF_INPUT: "false"
         run: |
           if [ "$CREDS_OUTCOME" != "success" ]; then
@@ -467,6 +469,16 @@ jobs:
             exit 1
           fi
           export TERRAGRUNT_ACCOUNT_ID="$ACCOUNT_ID"
+
+          # The leaf's environment's public domain, which the dns and private-dns
+          # leaves read. The drift environment serves every account, so
+          # DRIFT_DNS_DOMAINS maps each environment to its own domain
+          # (docs/operations.md, Domains). An environment the map lacks, or a map
+          # that is not a JSON object, leaves it empty: those two leaves' plans then
+          # fail, and are reported as drift check errors.
+          DNS_DOMAIN=$(printf '%s' "$DRIFT_DNS_DOMAINS" | jq -r --arg env "$LEAF_ENV" \
+            'if type == "object" and (.[$env] | type) == "string" then .[$env] else "" end' 2>/dev/null) || DNS_DOMAIN=""
+          export DNS_DOMAIN
 
           set +e
           terragrunt run --non-interactive -- plan -input=false -lock=false -detailed-exitcode -no-color 2>&1 | tee plan.txt

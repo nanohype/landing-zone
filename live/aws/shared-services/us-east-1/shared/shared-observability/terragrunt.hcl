@@ -20,9 +20,13 @@ include "envcommon" {
 # another account's state fails at config-parse time (see `docs/inputs.md`, and the
 # gate at `scripts/check-account-local-deps.py`).
 #
-# `alert_email_endpoints` is empty for the same reason `guardrail_targets` is empty in
-# org-scp — an on-call address is an estate value, not a product default. A topic
-# set with no subscription delivers nowhere, and nothing in AWS reports that.
+# An on-call address is an estate value, not a product default, so none is written
+# here: `alert_email_endpoints` stays empty, and the fleet on-call's paging
+# integration URL lives in this account's SSM parameter store instead
+# (docs/operations.md, Alert recipients). The critical and warning topics subscribe
+# it, and the plan fails while it is missing, because a topic with no subscription
+# delivers nowhere and nothing in AWS reports that.
 inputs = {
-  alert_email_endpoints = []
+  alert_email_endpoints     = []
+  paging_endpoint_parameter = "/eks-agent-platform/shared/alerts/pager_url"
 }

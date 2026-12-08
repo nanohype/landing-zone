@@ -303,6 +303,22 @@ resource "aws_sns_topic_subscription" "warning_email" {
   endpoint  = each.value
 }
 
+# The on-call's paging service, from the parameter this account holds
+# (docs/operations.md, Alert recipients). critical and warning reach it, each
+# message naming the topic it came from, so the service can page on one and
+# open a ticket on the other; info reaches no one. create mode only, as above.
+module "alert_recipients" {
+  source = "../../../modules/aws/alert-recipients"
+
+  paging_endpoint_parameter = var.paging_endpoint_parameter
+  paged_topic_arns          = { for sev in ["critical", "warning"] : sev => local.topic_arns[sev] if local.create_mode }
+}
+
+moved {
+  from = aws_sns_topic_subscription.paging
+  to   = module.alert_recipients.aws_sns_topic_subscription.paging
+}
+
 ################################################################################
 # CloudWatch Alarms — child state-computers
 #

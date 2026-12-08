@@ -582,16 +582,28 @@ echo "  app-of-apps will point at $TF_VAR_gitops_repo_url"
 #
 # State it plainly: this is the second deliberate divergence from the development
 # leaf, after the endpoint posture. A run that quietly differs from the
-# configuration it claims to validate is its own dead control, so both are
+# configuration it claims to validate is its own dead control, so each one is
 # echoed at the top of every run.
 export TF_VAR_enable_external_dns=false
 echo "  external-dns annotation disabled (dns component is not in this run)"
 
+# The same holds for enable_managed_monitoring, which the development leaf also
+# sets: it reads the Grafana and AMP parameters managed-monitoring publishes and
+# the Loki and Tempo buckets cluster-addons publishes, and this run applies
+# neither (check-e2e-covers-leaves.py records why). The annotations it stamps feed
+# the dashboards and addons-observability ApplicationSets, which the run's path,
+# operator install to tenant deploy, does not reach. This is the third deliberate
+# divergence from the development leaf.
+export TF_VAR_enable_managed_monitoring=false
+echo "  monitoring annotations disabled (managed-monitoring and cluster-addons are not in this run)"
+
 # Every dependency edge the seven roots declare, checked rather than assumed:
 # cluster->network, secrets->cluster, agent-iam->{cluster,secrets,bedrock-guardrail},
-# tenant-substrate->{cluster,network}, cluster-bootstrap->{cluster,network,dns}.
-# `../dns` is the only one pointing outside the set, and the apply order below
-# satisfies the rest.
+# tenant-substrate->{cluster,network},
+# cluster-bootstrap->{cluster,network,dns,cluster-addons,managed-monitoring}.
+# `../dns`, `../cluster-addons` and `../managed-monitoring` point outside the set,
+# and the two overrides above turn off every read of what they publish; the apply
+# order below satisfies the rest.
 
 log "APPLY network"; tg network apply -auto-approve
 log "APPLY cluster (~15-25m)"; tg cluster apply -auto-approve

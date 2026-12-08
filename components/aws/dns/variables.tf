@@ -45,6 +45,14 @@ variable "dns_mode" {
 variable "domain_name" {
   description = "Primary domain name this component owns (create) or references (adopt), e.g. example.com. In adopt mode the resolved zone's name must equal this value — the adopt preflight asserts it."
   type        = string
+
+  # The live leaves take it from DNS_DOMAIN at deploy time, so an empty value here
+  # is that variable left unset, refused before a zone or certificate is planned
+  # for it.
+  validation {
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", var.domain_name))
+    error_message = "domain_name must be a lowercase DNS name of two or more labels, such as example.com. The live leaves read it from the DNS_DOMAIN environment variable at deploy time (docs/operations.md, Domains), so an empty value means DNS_DOMAIN was not set."
+  }
 }
 
 # --- create-mode inputs -----------------------------------------------------

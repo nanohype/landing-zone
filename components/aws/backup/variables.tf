@@ -104,12 +104,34 @@ variable "restore_testing" {
     resource_types          = optional(list(string), ["Aurora", "DynamoDB"])
   })
   default = {}
+
+  # The ProtectedResourceType values CreateRestoreTestingSelection accepts
+  # (docs.aws.amazon.com/aws-backup/latest/devguide/API_RestoreTestingSelectionForCreate.html).
+  # Anything else fails at apply, after a plan that showed nothing wrong.
+  validation {
+    condition = alltrue([
+      for t in var.restore_testing.resource_types :
+      contains(["Aurora", "DocumentDB", "DynamoDB", "EBS", "EC2", "EFS", "FSx", "Neptune", "RDS", "S3"], t)
+    ])
+    error_message = "restore_testing.resource_types takes only AWS Backup's restore-testing types: Aurora, DocumentDB, DynamoDB, EBS, EC2, EFS, FSx, Neptune, RDS or S3."
+  }
 }
 
 variable "notification_emails" {
   description = "Email addresses for backup failure notifications"
   type        = list(string)
   default     = []
+}
+
+variable "alert_email_parameter" {
+  description = "Name of an SSM String parameter in this account holding the alert email address. Set, the backup notifications topic, which carries failed backup, copy and restore-test jobs, subscribes it, beside any literal addresses. The address stays out of this public repository: the owner writes it once per account (docs/operations.md, Alert recipients), and a plan fails while it is missing. AWS emails a confirmation link that the address must follow before it receives anything. Empty adds no recipient."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.alert_email_parameter == "" || can(regex("^(/[A-Za-z0-9_.-]+)+$", var.alert_email_parameter))
+    error_message = "alert_email_parameter must be an SSM parameter name: a path starting with /."
+  }
 }
 
 variable "backup_plans" {

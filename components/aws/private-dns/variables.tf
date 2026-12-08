@@ -73,7 +73,7 @@ variable "private_zones" {
 
   validation {
     condition     = alltrue([for z in var.private_zones : can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$", z))])
-    error_message = "each private_zones entry must be a valid DNS name (lowercase labels, dot-separated)."
+    error_message = "each private_zones entry must be a valid DNS name (lowercase labels, dot-separated). The live leaves build it from the DNS_DOMAIN environment variable at deploy time (docs/operations.md, Domains), so an entry ending in a dot means DNS_DOMAIN was not set."
   }
 }
 

@@ -156,6 +156,21 @@ resource "aws_sns_topic_subscription" "email" {
   endpoint  = each.value.endpoint
 }
 
+# The fleet on-call's paging service, from the parameter this account holds
+# (docs/operations.md, Alert recipients). critical and warning reach it from
+# every adopting cluster; info reaches no one.
+module "alert_recipients" {
+  source = "../../../modules/aws/alert-recipients"
+
+  paging_endpoint_parameter = var.paging_endpoint_parameter
+  paged_topic_arns          = { for sev in ["critical", "warning"] : sev => aws_sns_topic.this[sev].arn }
+}
+
+moved {
+  from = aws_sns_topic_subscription.paging
+  to   = module.alert_recipients.aws_sns_topic_subscription.paging
+}
+
 ################################################################################
 # Discovery — the central topic ARNs workload observability adopts
 ################################################################################

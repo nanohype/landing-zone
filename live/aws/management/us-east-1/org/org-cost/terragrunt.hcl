@@ -12,10 +12,24 @@ inputs = {
   budget_alert_thresholds = [50, 80, 100, 120]
   budget_alert_emails     = []
 
+  # The management account's alert email, held in its SSM parameter store rather
+  # than here (docs/operations.md, Alert recipients). Every org budget threshold
+  # and the org anomaly subscription reach it, and the plan fails while it is
+  # missing.
+  alert_email_parameter = "/eks-agent-platform/org/alerts/email"
+
   enable_anomaly_detection = true
   anomaly_threshold        = 100
 
   enable_compute_optimizer = true
+
+  # Cost allocation tags to activate. Empty until a key has billed: AWS lists a key
+  # only after a resource carrying it has run, and an apply naming one it does not
+  # list fails. Environment goes here first, because every cost budget filters on
+  # it and sees $0 until it is active. PlatformId follows, then
+  # karpenter.sh/nodepool, each once `aws ce list-cost-allocation-tags` shows it
+  # (components/aws/org-cost/README.md, Cost allocation tags).
+  cost_allocation_tag_keys = []
 
   # The account's one Cost and Usage Report. A CUR has no filter — it always covers the
   # whole account — so this belongs to the single org-scoped root rather than to any

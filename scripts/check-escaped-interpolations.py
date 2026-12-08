@@ -49,7 +49,18 @@ COMMENT = re.compile(r"^\s*(#|//)")
 #
 # Empty is the correct state. An entry here is a claim that some downstream
 # system — not OpenTofu — resolves the expression.
-EXEMPT: dict[str, str] = {}
+EXEMPT: dict[str, str] = {
+    "components/aws/agent-iam/main.tf:331": (
+        "An IAM policy variable. AWS resolves ${aws:PrincipalTag/PlatformId} when it "
+        "evaluates the tenant boundary, to the calling role's own PlatformId tag, so "
+        "the deny compares each resource's tag with the caller's. Resolved by "
+        "OpenTofu it would be one fixed string, matching no role."
+    ),
+    "components/aws/agent-iam/tests/agent_iam.tftest.hcl:812": (
+        "The test asserts the rendered tenant boundary carries that IAM policy "
+        "variable as text, so it spells the same escaped form the policy renders."
+    ),
+}
 
 
 def tracked_hcl() -> list[pathlib.Path]:

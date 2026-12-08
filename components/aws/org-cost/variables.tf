@@ -28,6 +28,11 @@ variable "budget_alert_thresholds" {
   description = "Percentage thresholds for budget alerts"
   type        = list(number)
   default     = [50, 80, 100, 120]
+
+  validation {
+    condition     = length(var.budget_alert_thresholds) == 0 || length(var.budget_alert_emails) > 0 || var.alert_email_parameter != ""
+    error_message = "A budget alert threshold needs a recipient: name the account's alert email parameter in alert_email_parameter (docs/operations.md, Alert recipients), or list budget_alert_emails. AWS Budgets refuses a notification without a subscriber, and only at apply."
+  }
 }
 
 variable "budget_alert_emails" {
@@ -36,10 +41,26 @@ variable "budget_alert_emails" {
   default     = []
 }
 
+variable "alert_email_parameter" {
+  description = "Name of an SSM String parameter in this account holding the email address budget and cost-anomaly alerts reach, beside any budget_alert_emails. The address stays out of this public repository: the owner writes it once per account (docs/operations.md, Alert recipients), and a plan fails while it is missing. A String rather than a SecureString, so the read-only plan and drift roles can read it without kms:Decrypt. AWS Budgets and Cost Anomaly Detection email it directly. Empty adds no recipient."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.alert_email_parameter == "" || can(regex("^(/[A-Za-z0-9_.-]+)+$", var.alert_email_parameter))
+    error_message = "alert_email_parameter must be an SSM parameter name: a path starting with /."
+  }
+}
+
 variable "enable_anomaly_detection" {
   description = "Enable AWS Cost Anomaly Detection monitors"
   type        = bool
   default     = true
+
+  validation {
+    condition     = !var.enable_anomaly_detection || length(var.budget_alert_emails) > 0 || var.alert_email_parameter != ""
+    error_message = "Anomaly detection needs a recipient: name the account's alert email parameter in alert_email_parameter (docs/operations.md, Alert recipients), or list budget_alert_emails. An anomaly subscription without a subscriber does not plan."
+  }
 }
 
 variable "anomaly_threshold" {
@@ -83,6 +104,18 @@ variable "cost_categories" {
   validation {
     condition     = alltrue([for c in values(var.cost_categories) : c.rule_version == "CostCategoryExpression.v1"])
     error_message = "cost_categories[*].rule_version must be \"CostCategoryExpression.v1\", the only rule version Cost Explorer accepts."
+  }
+}
+
+variable "cost_allocation_tag_keys" {
+  description = "User-defined tag keys to activate as cost allocation tags, so Cost Explorer, the CUR and budget tag filters can use them. Environment comes first: every cost budget filters on it and sees $0 until it is active. PlatformId, which tenant-substrate stamps on each tenant datastore, comes next. AWS lists a key only once a resource carrying it has billed, up to 24 hours after, and an apply naming a key it does not list yet fails. Add a key after it has billed. Empty, the default, activates none."
+  type        = list(string)
+  default     = []
+
+  # The provider refuses an empty key or one over 1,024 characters only at apply.
+  validation {
+    condition     = alltrue([for k in var.cost_allocation_tag_keys : length(k) >= 1 && length(k) <= 1024])
+    error_message = "every cost_allocation_tag_keys entry must be 1 to 1024 characters."
   }
 }
 

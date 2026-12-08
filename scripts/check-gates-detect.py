@@ -278,6 +278,21 @@ def mutations() -> list[Mutation]:
             marker=token("check-datastore-ingress-source.py"),
         ),
         Mutation(
+            "check-deploy-order.py",
+            "the documented deploy order puts cluster-bootstrap ahead of dns, which its "
+            "leaves depend on",
+            lambda t: _edit(
+                t,
+                "docs/operations.md",
+                "7. dns                        (standalone; the environment's public zone and wildcard certificate)\n"
+                "8. cluster-bootstrap          (depends on network + cluster + cluster-addons + dns + managed-monitoring)\n",
+                "7. cluster-bootstrap          (depends on network + cluster + cluster-addons + dns + managed-monitoring; "
+                + token("check-deploy-order.py") + ")\n"
+                "8. dns                        (standalone; the environment's public zone and wildcard certificate)\n",
+            ),
+            marker=token("check-deploy-order.py"),
+        ),
+        Mutation(
             "check-documented-oidc-trust.py",
             "a document claims a bare :* OIDC subject the component does not emit",
             lambda t: _append(
@@ -521,6 +536,20 @@ def mutations() -> list[Mutation]:
                 "}\n",
             ),
             marker=token("check-backup-coverage.py"),
+        ),
+        Mutation(
+            "check-production-alert-recipients.py",
+            "a production observability leaf empties its paging parameter",
+            # The real shape: the parameter name cleared, so the critical and
+            # warning topics subscribe nothing and the plan still succeeds.
+            lambda t: _edit(
+                t,
+                "live/aws/workload-production/us-east-1/production/observability/terragrunt.hcl",
+                '  paging_endpoint_parameter = "/eks-agent-platform/production/alerts/pager_url"\n',
+                '  paging_endpoint_parameter = "" # '
+                + token("check-production-alert-recipients.py") + "\n",
+            ),
+            marker=token("check-production-alert-recipients.py"),
         ),
         Mutation(
             "check-workflow-budgets.py",

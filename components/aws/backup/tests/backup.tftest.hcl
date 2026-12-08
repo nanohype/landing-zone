@@ -209,6 +209,37 @@ run "restore_testing_created_when_enabled" {
   }
 }
 
+# The types staging and production test, and a selection each.
+run "restore_testing_covers_each_type_the_vault_holds" {
+  command = plan
+
+  variables {
+    restore_testing = {
+      enabled        = true
+      resource_types = ["Aurora", "DynamoDB", "S3"]
+    }
+  }
+
+  assert {
+    condition     = toset([for s in aws_backup_restore_testing_selection.this : s.protected_resource_type]) == toset(["Aurora", "DynamoDB", "S3"])
+    error_message = "restore testing must select Aurora, DynamoDB and S3 recovery points, one selection each"
+  }
+}
+
+# A type AWS Backup's restore testing does not accept is refused at plan.
+run "restore_testing_refuses_an_unsupported_type" {
+  command = plan
+
+  variables {
+    restore_testing = {
+      enabled        = true
+      resource_types = ["Aurora", "ElastiCache"]
+    }
+  }
+
+  expect_failures = [var.restore_testing]
+}
+
 # The backup service role carries the caller's permissions boundary, and none by
 # default. An unset input reaches IAM as no boundary, never as an empty string,
 # and a value that is not a policy ARN is refused at plan rather than by IAM.
@@ -242,4 +273,50 @@ run "a_boundary_that_is_not_a_policy_arn_is_refused" {
   }
 
   expect_failures = [var.permissions_boundary_arn]
+}
+
+# The account's recipients reach this component's alert topic. How a subscription
+# is made, and the checks on the parameters, are modules/aws/alert-recipients'
+# tests.
+run "the_alert_recipients_subscribe_the_backup_topic" {
+  command = plan
+
+  variables {
+    alert_email_parameter = "/eks-agent-platform/production/alerts/email"
+  }
+
+  override_data {
+    target = module.alert_recipients.data.aws_ssm_parameter.alert_email[0]
+    values = {
+      type  = "String"
+      value = "on-call@example.com"
+    }
+  }
+
+  assert {
+    condition = (
+      length(module.alert_recipients.emailed_topic_arns) == 1
+      && module.alert_recipients.emailed_topic_arns["backup"] == aws_sns_topic.backup_notifications.arn
+    )
+    error_message = "the alert email must subscribe the backup topic"
+  }
+}
+
+run "no_alert_parameter_subscribes_nothing" {
+  command = plan
+
+  assert {
+    condition     = length(module.alert_recipients.emailed_topic_arns) == 0 && length(module.alert_recipients.paged_topic_arns) == 0
+    error_message = "with no alert parameter named, nothing may be subscribed"
+  }
+}
+
+run "alert_email_parameter_must_be_a_parameter_name" {
+  command = plan
+
+  variables {
+    alert_email_parameter = "on-call@example.com"
+  }
+
+  expect_failures = [var.alert_email_parameter]
 }
