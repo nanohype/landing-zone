@@ -8,7 +8,7 @@
   "contracts/falco-floor-page.json": {
     "repo": "nanohype/eks-gitops",
     "path": "contracts/falco-floor-page.json",
-    "commit": "f13106bacd6761a324c0752925e6e15bd6c67485",
-    "sha256": "4c2c82d3cba02a031d6991916538e639db9880d8b9ebb8cbb1cd9b4a74ab6c57"
+    "commit": "d8c8588bab77f8955a9f72a09a2392056640ad75",
+    "sha256": "3797dba39f7c8db6a6231e91281fcca0778e2d8978ca3846c5378d598fb2bc06"
   }
 }

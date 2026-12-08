@@ -700,6 +700,21 @@ run "a_floor_cluster_pages_on_a_critical_falco_event" {
     error_message = "the page must read the group, the container attribute and the record form contracts/falco-floor-page.json records the floor gateway writing"
   }
 
+  # The page contract also records the priorities the page alarms on, and how
+  # the exporter carries Falco's JSON line: as a string in body, which CloudWatch
+  # decodes before the regex meets it. The regex's alternatives are exactly those
+  # priorities, in whatever order, and the pattern holds only for that encoding.
+  assert {
+    condition = (
+      toset(split("|", local.falco_priority_regex)) == toset([
+        for p in jsondecode(file("${path.module}/../../../contracts/falco-floor-page.json")).priorities :
+        "\\x22priority\\x22:\\x22${p}\\x22"
+      ])
+      && jsondecode(file("${path.module}/../../../contracts/falco-floor-page.json")).bodyEncoding == "json-string"
+    )
+    error_message = "the page's regex must take exactly the priorities contracts/falco-floor-page.json records, for a body it records as a JSON string"
+  }
+
   # contracts/falco-floor-alarm.json is eks-gitops' record of where the floor
   # gateway writes Falco's rule-match counter, vendored the same way. This
   # repository's half is that the ticket's query reads that metric in that
