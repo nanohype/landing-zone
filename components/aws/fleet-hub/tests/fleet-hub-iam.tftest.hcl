@@ -266,3 +266,23 @@ run "the_ai_gateway_seeds_are_granted_alone" {
     error_message = "the grant and its ceiling must name only the AI gateway seed secrets, and the same ones"
   }
 }
+
+# ── The operator's schedule groups: one ceiling statement admits its four calls. ──
+# The operator role carries this boundary on a cluster a fleet bootstrap mints,
+# so a call its own policy grants still fails unless this ceiling admits it.
+run "the_operator_schedule_groups_are_admitted_alone" {
+  command = plan
+
+  assert {
+    condition     = [for s in jsondecode(aws_iam_policy.hub_boundary.policy).Statement : s.Sid if try(s.Effect, "") == "Allow" && anytrue([for a in flatten([s.Action]) : startswith(a, "scheduler:")])] == ["OperatorScheduleGroupsCeiling"]
+    error_message = "exactly one ceiling statement may admit EventBridge Scheduler actions: OperatorScheduleGroupsCeiling"
+  }
+
+  assert {
+    condition = (
+      toset(flatten([one([for s in jsondecode(aws_iam_policy.hub_boundary.policy).Statement : s if try(s.Sid, "") == "OperatorScheduleGroupsCeiling"]).Action])) == toset(["scheduler:GetScheduleGroup", "scheduler:CreateScheduleGroup", "scheduler:TagResource", "scheduler:ListTagsForResource"]) &&
+      endswith(one([for s in jsondecode(aws_iam_policy.hub_boundary.policy).Statement : s if try(s.Sid, "") == "OperatorScheduleGroupsCeiling"]).Resource, ":scheduler:us-east-1:123456789012:schedule-group/*")
+    )
+    error_message = "the ceiling must admit exactly the operator's four schedule-group calls, on this account's schedule groups alone"
+  }
+}

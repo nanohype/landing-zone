@@ -22,10 +22,11 @@ one file only. This gate is that sentence made enforceable.
 
 WHAT IT CHECKS
 
-The action sets of the two top-level ceiling statements are equal, and so are
-the two statements each boundary scopes to cluster-bootstrap's AI gateway
-seeds, which must also name the same resource, except where a divergence in
-actions is waived on the granting line with
+The action sets of the two top-level ceiling statements are equal. So are the
+statements each boundary scopes to one kind of resource, cluster-bootstrap's AI
+gateway seeds and the agent-platform operator's schedule groups, and each such
+pair must also name the same resource. A divergence in actions may be waived on
+the granting line with
 
     "s3:*",  # ceiling-divergence-ok: <reason>
 
@@ -60,12 +61,15 @@ ROOT = Path(__file__).resolve().parent.parent
 # them would also find the deny statements and the bucket policies that
 # legitimately differ. The first pair is each boundary's ceiling over "*", about
 # 30 actions each. The second is the statement each scopes to cluster-bootstrap's
-# AI gateway seeds, nine actions on one resource.
+# AI gateway seeds, nine actions on one resource. The third is the statement each
+# scopes to the agent-platform operator's schedule groups, four actions.
 PAIRS: list[tuple[tuple[str, str], tuple[str, str], int]] = [
     (("components/aws/fleet-hub/main.tf", "HubCeiling"),
      ("components/aws/fleet-vend/main.tf", "InfraProvisioningCeiling"), 20),
     (("components/aws/fleet-hub/main.tf", "AIGatewaySeedsCeiling"),
      ("components/aws/fleet-vend/main.tf", "AIGatewaySeedsCeiling"), 5),
+    (("components/aws/fleet-hub/main.tf", "OperatorScheduleGroupsCeiling"),
+     ("components/aws/fleet-vend/main.tf", "OperatorScheduleGroupsCeiling"), 2),
 ]
 
 WAIVER = re.compile(r"#[ \t]*ceiling-divergence-ok:[ \t]*\S")
