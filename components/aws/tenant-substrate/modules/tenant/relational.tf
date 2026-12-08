@@ -73,11 +73,17 @@ module "relational" {
   # The first instance, then one reader per replica asked for, each in a zone
   # the others do not hold, so a reader survives the loss of the writer's host or
   # zone and a failover promotes it in about half a minute instead of waiting for
-  # Aurora to replace the instance. A failover can promote a reader; the names
-  # record each instance's role at creation.
+  # Aurora to replace the instance. The keys name instances, not roles: a new
+  # cluster's instances are created together and any of them can come up as the
+  # writer, and a failover makes a reader the writer.
+  #
+  # Every instance is put in promotion tier 0 rather than left to a default. A
+  # Serverless v2 reader in tier 0 or 1 scales with the writer, so the reader a
+  # failover promotes already runs at the writer's capacity; one in tier 2 or
+  # above scales with its own load alone, and takes the writes undersized.
   instances = {
     for key, zone in module.relational_instances[each.key].availability_zones :
-    key => { availability_zone = zone }
+    key => { availability_zone = zone, promotion_tier = 0 }
   }
 
   backup_retention_period = each.value.relational.backup_retention_days

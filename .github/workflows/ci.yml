@@ -909,6 +909,24 @@ jobs:
       - run: python3 scripts/check-production-alert-recipients.py
       - run: python3 scripts/check-production-alert-recipients.py --self-test
 
+  # Production runs one Aurora reader beside each cluster's first instance, so a
+  # failover promotes it in about half a minute; development and staging run
+  # none. The count is a leaf input, and a leaf that drops it plans and applies
+  # with no reader, which nothing reports until the writer fails.
+  aurora-readers:
+    name: Every Environment Runs Its Aurora Readers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: python3 scripts/check-aurora-readers.py
+      - run: python3 scripts/check-aurora-readers.py --self-test
+
   # A job with no timeout-minutes inherits GitHub's 360-minute default, which is a
   # six-hour bill for a job that stopped making progress. On drift.yml's weekday
   # schedule a hung run is still holding a runner when the next one starts, so the
@@ -1676,6 +1694,7 @@ jobs:
         workflow-budgets,
         backup-coverage,
         production-alert-recipients,
+        aurora-readers,
         named-paths,
         deploy-order,
         network-deadlines,

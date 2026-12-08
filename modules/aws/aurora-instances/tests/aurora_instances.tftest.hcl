@@ -12,8 +12,9 @@
 #   3. An instance the cluster already runs keeps the zone it is in, wherever
 #      that is: in particular a writer created before readers existed, in
 #      whatever zone AWS chose for it.
-#   4. A new instance goes to the zone the cluster's instances occupy least, and
-#      an instance about to be removed counts towards none.
+#   4. New instances are placed one at a time, each in the zone the cluster's
+#      instances then occupy least, and an instance about to be removed counts
+#      towards none.
 #
 # Runs at command = plan against a mocked AWS provider, whose default for the
 # cluster's instance list is empty: a cluster that does not exist yet.
@@ -122,6 +123,36 @@ run "an_instance_about_to_be_removed_counts_towards_no_zone" {
   assert {
     condition     = output.availability_zones == { one = "us-east-1a", "reader-1" = "us-east-1b" }
     error_message = "An instance no longer asked for must neither keep a zone nor count towards one, got ${jsonencode(output.availability_zones)}."
+  }
+}
+
+run "new_readers_are_placed_one_at_a_time_where_fewest_are" {
+  command = plan
+
+  # The cluster runs two instances in us-east-1a and asks for three more. Placed
+  # one at a time, they go to us-east-1b, us-east-1c, then us-east-1b again:
+  # two, two and one. Taking the zones once in least-occupied order instead
+  # would put the third in us-east-1a: three, one and one.
+  variables {
+    readers = 4
+  }
+
+  override_data {
+    target = data.aws_db_instances.cluster
+    values = { instance_identifiers = ["production-acme-main-one", "production-acme-main-reader-1"] }
+  }
+  override_data {
+    target = data.aws_db_instance.existing["production-acme-main-one"]
+    values = { availability_zone = "us-east-1a" }
+  }
+  override_data {
+    target = data.aws_db_instance.existing["production-acme-main-reader-1"]
+    values = { availability_zone = "us-east-1a" }
+  }
+
+  assert {
+    condition     = output.availability_zones == { one = "us-east-1a", "reader-1" = "us-east-1a", "reader-2" = "us-east-1b", "reader-3" = "us-east-1c", "reader-4" = "us-east-1b" }
+    error_message = "Each new reader must go to the zone then holding fewest instances, got ${jsonencode(output.availability_zones)}."
   }
 }
 

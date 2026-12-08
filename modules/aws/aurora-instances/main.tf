@@ -9,8 +9,9 @@
 # forces a replacement, which rds-aurora makes create-before-destroy under the
 # same identifier, and AWS refuses a second instance of that name. So an instance
 # the cluster already runs keeps the zone it is in, as read from AWS at plan, and
-# only a new instance is placed: in the zone the cluster's instances occupy least,
-# taking the zones in order where they are equally occupied.
+# only a new instance is placed. New instances are placed one at a time, each in
+# the zone the cluster's instances then occupy least, the earlier zone in
+# availability_zones where two are occupied equally.
 
 locals {
   keys = concat(["one"], [for i in range(var.readers) : "reader-${i + 1}"])
@@ -47,19 +48,30 @@ locals {
     if contains(local.keys, trimprefix(id, local.instance_prefix))
   }
 
-  # The zones, least occupied first. Each is prefixed with its instance count,
-  # zero-padded, so a string sort orders by count and then by zone.
-  zone_order = [
-    for entry in sort([
-      for zone in var.availability_zones :
-      format("%02d %s", length([for z in values(local.kept) : z if z == zone]), zone)
-    ]) : split(" ", entry)[1]
-  ]
-
   new_keys = [for k in local.keys : k if !contains(keys(local.kept), k)]
+
+  # How many of the kept instances each zone holds.
+  held = {
+    for zone in var.availability_zones :
+    zone => length([for z in values(local.kept) : z if z == zone])
+  }
+
+  # The places a new instance can take, as "<count> <position> <zone>": a zone
+  # holding n instances offers count n, then n + 1, and so on, one per new
+  # instance. Placing new instances one at a time, each where the fewest are,
+  # takes these places in order of count and then of the zone's position in
+  # availability_zones, so the first new instance takes the first place, the
+  # second the second, and so on. Both numbers are zero-padded, so a string
+  # sort puts them in that order.
+  places = sort(flatten([
+    for position, zone in var.availability_zones : [
+      for count in range(local.held[zone], local.held[zone] + length(local.new_keys)) :
+      format("%02d %02d %s", count, position, zone)
+    ]
+  ]))
 
   zones = merge(
     local.kept,
-    { for i, k in local.new_keys : k => local.zone_order[i % length(local.zone_order)] },
+    { for i, k in local.new_keys : k => split(" ", local.places[i])[2] },
   )
 }
