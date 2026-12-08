@@ -74,3 +74,8 @@ output "permissions_boundaries" {
     query      = module.query_irsa.permissions_boundary
   }, { for m in module.msk_client_irsa : "msk_client" => m.permissions_boundary })
 }
+
+output "aurora_instances" {
+  description = "The metadata store's Aurora instances and the zone each sits in (one, reader-1, ...). With no readers the one instance's zone is left to AWS, shown as null."
+  value       = module.aurora_instances.availability_zones
+}

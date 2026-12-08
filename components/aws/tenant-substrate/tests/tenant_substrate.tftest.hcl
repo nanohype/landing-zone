@@ -50,6 +50,7 @@ variables {
   region             = "us-east-1"
   vpc_id             = "vpc-0123456789abcdef0"
   private_subnet_ids = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+  private_subnet_azs = ["us-east-1a", "us-east-1b"]
   cluster_sg_id      = "sg-0123456789abcdef0"
   node_sg_id         = "sg-0fedcba9876543210"
   cluster_name       = "development-platform"
@@ -76,16 +77,18 @@ run "every_billed_datastore_carries_platform_id" {
   }
 
   variables {
-    environment     = "development"
-    account_id      = "123456789012"
-    tenant_id       = "t1"
-    cluster_name    = "development-platform"
-    vpc_id          = "vpc-0123456789abcdef0"
-    private_subnets = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
-    cluster_sg_id   = "sg-0123456789abcdef0"
-    node_sg_id      = "sg-0fedcba9876543210"
-    backup_policy   = "daily"
-    tags            = {}
+    environment        = "development"
+    account_id         = "123456789012"
+    tenant_id          = "t1"
+    cluster_name       = "development-platform"
+    vpc_id             = "vpc-0123456789abcdef0"
+    private_subnets    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    availability_zones = ["us-east-1a", "us-east-1b"]
+    relational_readers = 0
+    cluster_sg_id      = "sg-0123456789abcdef0"
+    node_sg_id         = "sg-0fedcba9876543210"
+    backup_policy      = "daily"
+    tags               = {}
     datastores = [
       { name = "kv", kind = "keyValue", key_value = { partition_key = { name = "pk", type = "S" } } },
       { name = "obj", kind = "objectStore" },
@@ -166,16 +169,18 @@ run "every_kind_provisions_and_is_backup_tagged" {
   }
 
   variables {
-    environment     = "development"
-    account_id      = "123456789012"
-    tenant_id       = "t1"
-    cluster_name    = "development-platform"
-    vpc_id          = "vpc-0123456789abcdef0"
-    private_subnets = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
-    cluster_sg_id   = "sg-0123456789abcdef0"
-    node_sg_id      = "sg-0fedcba9876543210"
-    backup_policy   = "daily"
-    tags            = {}
+    environment        = "development"
+    account_id         = "123456789012"
+    tenant_id          = "t1"
+    cluster_name       = "development-platform"
+    vpc_id             = "vpc-0123456789abcdef0"
+    private_subnets    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    availability_zones = ["us-east-1a", "us-east-1b"]
+    relational_readers = 0
+    cluster_sg_id      = "sg-0123456789abcdef0"
+    node_sg_id         = "sg-0fedcba9876543210"
+    backup_policy      = "daily"
+    tags               = {}
     datastores = [
       { name = "db", kind = "relational", relational = {} },
       { name = "kv", kind = "keyValue", key_value = { partition_key = { name = "pk", type = "S" } } },
@@ -282,16 +287,18 @@ run "unversioned_object_store_is_not_backup_tagged" {
   }
 
   variables {
-    environment     = "development"
-    account_id      = "123456789012"
-    tenant_id       = "t1"
-    cluster_name    = "development-platform"
-    vpc_id          = "vpc-0123456789abcdef0"
-    private_subnets = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
-    cluster_sg_id   = "sg-0123456789abcdef0"
-    node_sg_id      = "sg-0fedcba9876543210"
-    backup_policy   = "daily"
-    tags            = {}
+    environment        = "development"
+    account_id         = "123456789012"
+    tenant_id          = "t1"
+    cluster_name       = "development-platform"
+    vpc_id             = "vpc-0123456789abcdef0"
+    private_subnets    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    availability_zones = ["us-east-1a", "us-east-1b"]
+    relational_readers = 0
+    cluster_sg_id      = "sg-0123456789abcdef0"
+    node_sg_id         = "sg-0fedcba9876543210"
+    backup_policy      = "daily"
+    tags               = {}
     datastores = [
       { name = "kept", kind = "objectStore", object_store = { versioning = true } },
       { name = "loose", kind = "objectStore", object_store = { versioning = false } },
@@ -325,15 +332,17 @@ run "queue_without_redrive_has_no_dlq" {
   }
 
   variables {
-    environment     = "development"
-    account_id      = "123456789012"
-    tenant_id       = "t1"
-    cluster_name    = "development-platform"
-    vpc_id          = "vpc-0123456789abcdef0"
-    private_subnets = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
-    cluster_sg_id   = "sg-0123456789abcdef0"
-    node_sg_id      = "sg-0fedcba9876543210"
-    backup_policy   = "daily"
+    environment        = "development"
+    account_id         = "123456789012"
+    tenant_id          = "t1"
+    cluster_name       = "development-platform"
+    vpc_id             = "vpc-0123456789abcdef0"
+    private_subnets    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    availability_zones = ["us-east-1a", "us-east-1b"]
+    relational_readers = 0
+    cluster_sg_id      = "sg-0123456789abcdef0"
+    node_sg_id         = "sg-0fedcba9876543210"
+    backup_policy      = "daily"
     datastores = [
       { name = "q", kind = "queue" },
     ]
@@ -539,16 +548,18 @@ run "object_store_denies_insecure_transport_on_bucket_and_objects" {
   }
 
   variables {
-    environment     = "development"
-    account_id      = "123456789012"
-    tenant_id       = "t1"
-    cluster_name    = "development-platform"
-    vpc_id          = "vpc-0123456789abcdef0"
-    private_subnets = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
-    cluster_sg_id   = "sg-0123456789abcdef0"
-    node_sg_id      = "sg-0fedcba9876543210"
-    backup_policy   = "daily"
-    tags            = {}
+    environment        = "development"
+    account_id         = "123456789012"
+    tenant_id          = "t1"
+    cluster_name       = "development-platform"
+    vpc_id             = "vpc-0123456789abcdef0"
+    private_subnets    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    availability_zones = ["us-east-1a", "us-east-1b"]
+    relational_readers = 0
+    cluster_sg_id      = "sg-0123456789abcdef0"
+    node_sg_id         = "sg-0fedcba9876543210"
+    backup_policy      = "daily"
+    tags               = {}
     datastores = [
       { name = "obj", kind = "objectStore" },
     ]
@@ -580,16 +591,18 @@ run "each_tenant_key_is_named_for_its_own_tenant" {
   }
 
   variables {
-    environment     = "development"
-    account_id      = "123456789012"
-    tenant_id       = "beta"
-    datastores      = []
-    vpc_id          = "vpc-0123456789abcdef0"
-    private_subnets = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
-    cluster_sg_id   = "sg-0123456789abcdef0"
-    node_sg_id      = "sg-0fedcba9876543210"
-    backup_policy   = "daily"
-    tags            = {}
+    environment        = "development"
+    account_id         = "123456789012"
+    tenant_id          = "beta"
+    datastores         = []
+    vpc_id             = "vpc-0123456789abcdef0"
+    private_subnets    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    availability_zones = ["us-east-1a", "us-east-1b"]
+    relational_readers = 0
+    cluster_sg_id      = "sg-0123456789abcdef0"
+    node_sg_id         = "sg-0fedcba9876543210"
+    backup_policy      = "daily"
+    tags               = {}
   }
 
   assert {
@@ -622,16 +635,18 @@ run "tenant_key_refuses_every_other_platforms_identities" {
   }
 
   variables {
-    environment     = "development"
-    account_id      = "123456789012"
-    tenant_id       = "alpha"
-    cluster_name    = "development-platform"
-    vpc_id          = "vpc-0123456789abcdef0"
-    private_subnets = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
-    cluster_sg_id   = "sg-0123456789abcdef0"
-    node_sg_id      = "sg-0fedcba9876543210"
-    backup_policy   = "daily"
-    tags            = {}
+    environment        = "development"
+    account_id         = "123456789012"
+    tenant_id          = "alpha"
+    cluster_name       = "development-platform"
+    vpc_id             = "vpc-0123456789abcdef0"
+    private_subnets    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    availability_zones = ["us-east-1a", "us-east-1b"]
+    relational_readers = 0
+    cluster_sg_id      = "sg-0123456789abcdef0"
+    node_sg_id         = "sg-0fedcba9876543210"
+    backup_policy      = "daily"
+    tags               = {}
     datastores = [
       { name = "sessions", kind = "cache" },
     ]
@@ -727,6 +742,8 @@ run "protected_environment_keeps_every_teardown_gate_armed" {
     tenant_id             = "t1"
     vpc_id                = "vpc-0123456789abcdef0"
     private_subnets       = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    availability_zones    = ["us-east-1a", "us-east-1b"]
+    relational_readers    = 0
     cluster_sg_id         = "sg-0123456789abcdef0"
     node_sg_id            = "sg-0fedcba9876543210"
     backup_policy         = "daily"
@@ -876,6 +893,8 @@ run "a_delete_datastore_opens_its_own_gate_without_the_operator_lever" {
     tenant_id             = "t1"
     vpc_id                = "vpc-0123456789abcdef0"
     private_subnets       = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    availability_zones    = ["us-east-1a", "us-east-1b"]
+    relational_readers    = 0
     cluster_sg_id         = "sg-0123456789abcdef0"
     node_sg_id            = "sg-0fedcba9876543210"
     backup_policy         = "daily"
@@ -1162,4 +1181,189 @@ run "accepts_auto_pause_on_double_digit_minor" {
       }
     }
   }
+}
+
+# ── Aurora readers: the environment's count, a datastore's own, and their zones ──
+#
+# A Platform CR carries no environment, so relational_readers is how production
+# runs a reader that the same CR does not run in development: a relational
+# datastore that sets no readers takes the environment's, and one that sets them
+# keeps them everywhere. The zones are the network's private subnet zones, each
+# once and in order. modules/aws/aurora-instances' own suite holds the placement
+# rules; these runs hold the wiring into it.
+
+run "a_relational_datastore_takes_the_environments_readers_unless_it_sets_its_own" {
+  command = plan
+
+  # The mocked provider returns no master_user_secret block; the override supplies
+  # what RDS would, as the scoping-contract runs above do.
+  override_module {
+    target = module.tenant.module.relational
+    outputs = {
+      cluster_arn      = "arn:aws:rds:us-east-1:123456789012:cluster:development-alpha-main"
+      cluster_endpoint = "development-alpha-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
+      cluster_master_user_secret = [{
+        secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!cluster-4f9c2b1a-Ab3xYz"
+      }]
+    }
+  }
+
+  variables {
+    # Three subnets, two in one zone, listed out of zone order: the placement
+    # takes each zone once, sorted.
+    private_subnet_ids = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1", "subnet-0123456789abcdef2"]
+    private_subnet_azs = ["us-east-1b", "us-east-1a", "us-east-1b"]
+    relational_readers = 1
+    tenants = {
+      alpha = {
+        datastores = [
+          { name = "main", kind = "relational" },
+          { name = "ledger", kind = "relational", relational = { readers = 0 } },
+          { name = "reports", kind = "relational", relational = { readers = 2 } },
+        ]
+      }
+    }
+  }
+
+  assert {
+    condition     = module.tenant["alpha"].relational_instances["main"] == { one = "us-east-1a", "reader-1" = "us-east-1b" }
+    error_message = "A datastore that sets no readers must run the environment's one reader, in the zone its writer is not in, got ${jsonencode(module.tenant["alpha"].relational_instances["main"])}."
+  }
+
+  assert {
+    condition     = module.tenant["alpha"].relational_instances["ledger"] == { one = tostring(null) }
+    error_message = "A datastore that sets readers = 0 must run its one instance whatever the environment's count, got ${jsonencode(module.tenant["alpha"].relational_instances["ledger"])}."
+  }
+
+  assert {
+    condition     = module.tenant["alpha"].relational_instances["reports"] == { one = "us-east-1a", "reader-1" = "us-east-1b", "reader-2" = "us-east-1a" }
+    error_message = "A datastore's own reader count must hold over the environment's, got ${jsonencode(module.tenant["alpha"].relational_instances["reports"])}."
+  }
+}
+
+run "a_relational_datastore_runs_one_instance_by_default" {
+  command = plan
+
+  override_module {
+    target = module.tenant.module.relational
+    outputs = {
+      cluster_arn      = "arn:aws:rds:us-east-1:123456789012:cluster:development-alpha-main"
+      cluster_endpoint = "development-alpha-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
+      cluster_master_user_secret = [{
+        secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!cluster-4f9c2b1a-Ab3xYz"
+      }]
+    }
+  }
+
+  variables {
+    tenants = {
+      alpha = {
+        datastores = [
+          { name = "main", kind = "relational" },
+        ]
+      }
+    }
+  }
+
+  assert {
+    condition     = module.tenant["alpha"].relational_instances["main"] == { one = tostring(null) }
+    error_message = "With no readers asked for anywhere, a datastore must run the one instance it always has, its zone left to AWS."
+  }
+}
+
+# The longest Aurora instance identifier is the last reader's, "-reader-<n>",
+# six characters longer than "-one". A 40-character datastore under tenant t1 in
+# development fits as "-one" (59) and not as "-reader-1" (64).
+run "accepts_a_long_relational_name_with_no_readers" {
+  command = plan
+
+  override_module {
+    target = module.tenant.module.relational
+    outputs = {
+      cluster_arn      = "arn:aws:rds:us-east-1:123456789012:cluster:development-alpha-main"
+      cluster_endpoint = "development-alpha-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
+      cluster_master_user_secret = [{
+        secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!cluster-4f9c2b1a-Ab3xYz"
+      }]
+    }
+  }
+
+  variables {
+    tenants = {
+      t1 = {
+        datastores = [
+          { name = "ledger-of-every-settlement-ever-recorded", kind = "relational" },
+        ]
+      }
+    }
+  }
+}
+
+run "rejects_a_reader_identifier_over_63" {
+  command = plan
+
+  variables {
+    relational_readers = 1
+    tenants = {
+      t1 = {
+        datastores = [
+          { name = "ledger-of-every-settlement-ever-recorded", kind = "relational" },
+        ]
+      }
+    }
+  }
+
+  expect_failures = [var.tenants]
+}
+
+run "rejects_more_than_fifteen_readers_on_a_datastore" {
+  command = plan
+
+  variables {
+    tenants = {
+      t1 = {
+        datastores = [
+          { name = "db", kind = "relational", relational = { readers = 16 } },
+        ]
+      }
+    }
+  }
+
+  expect_failures = [var.tenants]
+}
+
+run "rejects_a_fractional_reader_count_on_a_datastore" {
+  command = plan
+
+  variables {
+    tenants = {
+      t1 = {
+        datastores = [
+          { name = "db", kind = "relational", relational = { readers = 0.5 } },
+        ]
+      }
+    }
+  }
+
+  expect_failures = [var.tenants]
+}
+
+run "rejects_an_environment_reader_count_over_fifteen" {
+  command = plan
+
+  variables {
+    relational_readers = 16
+  }
+
+  expect_failures = [var.relational_readers]
+}
+
+run "rejects_subnet_zones_that_do_not_match_the_subnets" {
+  command = plan
+
+  variables {
+    private_subnet_azs = ["us-east-1a"]
+  }
+
+  expect_failures = [var.private_subnet_azs]
 }

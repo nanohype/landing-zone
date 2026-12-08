@@ -86,6 +86,7 @@ Shared sub-modules used across components:
 - **`aws/eks-vpc-endpoints/`** -- the private interface-endpoint set both create-mode `network` and `shared-network` build, so a cluster with no public egress can still reach the AWS APIs it needs.
 - **`aws/vpc-flow-logs/`** -- the flow-log destination and its delivery role, attached by whichever component owns the VPC.
 - **`aws/alert-recipients/`** -- an account's paging URL and alert email, read from the SSM parameters the owner writes and subscribed to the alert topics a component passes in (see `docs/operations.md`, Alert recipients).
+- **`aws/aurora-instances/`** -- the zone each of an Aurora cluster's instances sits in, for `druid` and `tenant-substrate`. A reader goes to the zone the cluster's other instances occupy least, so it survives the loss of the writer's zone. An instance the cluster already runs keeps the zone it is in, read from AWS at plan: a changed zone forces a replacement, which AWS refuses under the same name.
 
 ### Key Files
 

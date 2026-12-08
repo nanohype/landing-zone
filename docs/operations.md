@@ -475,10 +475,10 @@ component for the full schema:
 
 | Component | Key Tenant Fields |
 |-----------|------------------|
-| **druid** | `rds_min_acu`, `rds_max_acu`, `rds_backup_days`, `msk_enabled`, `deletion_protection` |
+| **druid** | `rds_min_acu`, `rds_max_acu`, `rds_backup_days`, `rds_readers`, `msk_enabled`, `deletion_protection` |
 | **pipeline** | `batch_enabled`, `msk_enabled`, `batch_max_vcpus`, `batch_type` |
 | **governance** | `event_bridge_enabled`, `point_in_time_recovery`, `deletion_protection` |
-| **tenant-substrate** | per-datastore: `deletion_policy`, plus the `relational` / `keyValue` / `objectStore` / `queue` / `cache` / `stream` blocks the Platform CR declares |
+| **tenant-substrate** | per-datastore: `deletion_policy`, plus the `relational` / `keyValue` / `objectStore` / `queue` / `cache` / `stream` blocks the Platform CR declares. A `relational` block that sets no `readers` takes the leaf's `relational_readers` |
 
 ## Monitoring and Alerting
 

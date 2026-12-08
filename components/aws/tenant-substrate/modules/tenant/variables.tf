@@ -37,6 +37,8 @@ variable "datastores" {
       max_acu               = optional(number, 8)
       backup_retention_days = optional(number, 7)
       deletion_protection   = optional(bool, true)
+      # Replicas beside the first instance; unset takes relational_readers.
+      readers = optional(number)
     }), {})
     key_value = optional(object({
       partition_key          = object({ name = string, type = string })
@@ -77,6 +79,16 @@ variable "vpc_id" {
 variable "private_subnets" {
   description = "Private subnet IDs for the Aurora, ElastiCache, and MSK subnet groups."
   type        = list(string)
+}
+
+variable "availability_zones" {
+  description = "The private subnets' distinct zones, sorted: the zones a relational datastore's Aurora instances are spread across."
+  type        = list(string)
+}
+
+variable "relational_readers" {
+  description = "Readers a relational datastore runs where it sets none of its own."
+  type        = number
 }
 
 variable "node_sg_id" {

@@ -61,3 +61,8 @@ output "kms_key_arn" {
   description = "ARN of the tenant's own customer-managed key. The parent component publishes it to SSM, where the operator reads it into the tenant role's tenant-key-access inline policy, which names this one key ARN — application envelope encryption (GenerateDataKey/Decrypt) and the RDS-managed master secret both resolve to this one key."
   value       = aws_kms_key.tenant.arn
 }
+
+output "relational_instances" {
+  description = "Each relational datastore's Aurora instances and the zone each sits in, keyed by datastore and then by instance (one, reader-1, ...). A datastore that runs no readers leaves its one instance's zone to AWS, shown as null."
+  value       = { for name, placement in module.relational_instances : name => placement.availability_zones }
+}

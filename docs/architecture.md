@@ -76,13 +76,13 @@ The `for_each` pattern over a `tenants` map gives each tenant isolated AWS resou
 | **cluster** | network | vpc_id, private_subnet_ids, public_subnet_ids |
 | **cluster-addons** | cluster | cluster_name |
 | **cluster-bootstrap** | cluster | cluster_name, cluster_endpoint, cluster_certificate_authority_data |
-| **druid** | network, cluster | vpc_id, private_subnet_ids, cluster_sg_id, cluster_name |
+| **druid** | network, cluster | vpc_id, private_subnet_ids, private_subnet_azs, cluster_sg_id, cluster_name |
 | **pipeline** | network, cluster | vpc_id, private_subnet_ids, cluster_sg_id, cluster_name |
 | **governance** | cluster | cluster_sg_id, cluster_name |
 | **observability** | cluster | cluster_name |
 | **secrets** | cluster | cluster_name |
 | **agent-iam** | cluster | oidc_provider_arn, oidc_issuer, operator_permissions_boundary_arn (optional) |
-| **tenant-substrate** | network, cluster | vpc_id, private_subnet_ids, cluster_sg_id, cluster_name — provisions each tenant's declared datastores (`var.tenants` rendered from the Platform CRs) |
+| **tenant-substrate** | network, cluster | vpc_id, private_subnet_ids, private_subnet_azs, cluster_sg_id, cluster_name — provisions each tenant's declared datastores (`var.tenants` rendered from the Platform CRs) |
 | **fleet-hub** | cluster | oidc_provider_arn, oidc_issuer |
 | **fleet-vend** | fleet-hub | hub_role_arn, external_id |
 | **fleet-unwedge** | portal-hub | portal_role_arn, external_id |

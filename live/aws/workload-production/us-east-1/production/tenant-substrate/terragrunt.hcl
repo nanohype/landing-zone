@@ -25,4 +25,9 @@ include "envcommon" {
 # Environment-specific overrides land here.
 inputs = {
   tenants = jsondecode(file("${get_terragrunt_dir()}/tenants.generated.json"))
+
+  # One Aurora reader in another zone for every relational datastore whose
+  # Platform CR sets no readers of its own: a failover promotes it in about half a
+  # minute, where a lone instance waits minutes for Aurora to replace it.
+  relational_readers = 1
 }

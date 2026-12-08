@@ -16,6 +16,10 @@ inputs = {
       msk_enabled         = true
       deletion_protection = true
       index_logs_expiry   = 90
+
+      # One Aurora reader in another zone: a failover promotes it in about half a
+      # minute, where a lone instance waits minutes for Aurora to replace it.
+      rds_readers = 1
     }
   }
 }
