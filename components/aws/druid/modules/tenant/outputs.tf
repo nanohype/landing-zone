@@ -79,3 +79,8 @@ output "aurora_instances" {
   description = "The metadata store's Aurora instances and the zone each sits in (one, reader-1, ...). With no readers the one instance's zone is left to AWS, shown as null."
   value       = module.aurora_instances.availability_zones
 }
+
+output "aurora_promotion_tiers" {
+  description = "The promotion tier each of the metadata store's Aurora instances is created in, keyed as aurora_instances is."
+  value       = { for key, instance in local.aurora_instance_settings : key => instance.promotion_tier }
+}

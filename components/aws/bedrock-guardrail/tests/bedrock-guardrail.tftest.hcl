@@ -172,21 +172,26 @@ run "the_guardrail_and_its_version_are_published_for_callers" {
   }
 }
 
-# The personal-information filter: by default it masks email addresses, phone
-# numbers and card numbers, and blocks US social security numbers.
+# The personal-information filter, per direction. By default an email address or a
+# phone number reaches the model, so an agent can act on one, and is masked in a
+# response; a card number is masked both ways; and an AWS access key, an AWS secret
+# key or a US social security number is blocked both ways.
 run "the_guardrail_filters_personal_information" {
   command = plan
 
   assert {
     condition = {
-      for e in aws_bedrock_guardrail.this.sensitive_information_policy_config[0].pii_entities_config : e.type => e.action
+      for e in aws_bedrock_guardrail.this.sensitive_information_policy_config[0].pii_entities_config :
+      e.type => { input = e.input_action, output = e.output_action, action = e.action }
       } == {
-      EMAIL                     = "ANONYMIZE"
-      PHONE                     = "ANONYMIZE"
-      CREDIT_DEBIT_CARD_NUMBER  = "ANONYMIZE"
-      US_SOCIAL_SECURITY_NUMBER = "BLOCK"
+      AWS_ACCESS_KEY            = { input = "BLOCK", output = "BLOCK", action = "BLOCK" }
+      AWS_SECRET_KEY            = { input = "BLOCK", output = "BLOCK", action = "BLOCK" }
+      CREDIT_DEBIT_CARD_NUMBER  = { input = "ANONYMIZE", output = "ANONYMIZE", action = "ANONYMIZE" }
+      EMAIL                     = { input = "NONE", output = "ANONYMIZE", action = "ANONYMIZE" }
+      PHONE                     = { input = "NONE", output = "ANONYMIZE", action = "ANONYMIZE" }
+      US_SOCIAL_SECURITY_NUMBER = { input = "BLOCK", output = "BLOCK", action = "BLOCK" }
     }
-    error_message = "by default the guardrail must mask email addresses, phone numbers and card numbers, and block US social security numbers"
+    error_message = "by default the guardrail must let email addresses and phone numbers into a prompt and mask them in a response, mask card numbers both ways, and block AWS keys and US social security numbers both ways"
   }
 }
 
@@ -194,22 +199,60 @@ run "pii_actions_follow_their_input" {
   command = plan
 
   variables {
-    pii_entity_actions = { NAME = "BLOCK", ADDRESS = "ANONYMIZE" }
+    pii_entity_actions = {
+      NAME    = { input = "ANONYMIZE", output = "BLOCK" }
+      ADDRESS = { input = "ANONYMIZE", output = "NONE" }
+    }
   }
 
   assert {
     condition = {
-      for e in aws_bedrock_guardrail.this.sensitive_information_policy_config[0].pii_entities_config : e.type => e.action
-    } == { NAME = "BLOCK", ADDRESS = "ANONYMIZE" }
-    error_message = "the guardrail must filter exactly the PII types pii_entity_actions names, with their actions"
+      for e in aws_bedrock_guardrail.this.sensitive_information_policy_config[0].pii_entities_config :
+      e.type => { input = e.input_action, output = e.output_action, action = e.action }
+      } == {
+      ADDRESS = { input = "ANONYMIZE", output = "NONE", action = "ANONYMIZE" }
+      NAME    = { input = "ANONYMIZE", output = "BLOCK", action = "BLOCK" }
+    }
+    error_message = "the guardrail must filter exactly the PII types pii_entity_actions names, each direction with its own action, and action must carry the stronger of the two"
   }
 }
 
-run "a_pii_action_of_none_is_refused" {
+# The provider compares the entities in order, and Bedrock returns them in the
+# order sent, so the order must not change between plans: the map's keys, sorted.
+run "pii_entities_are_sent_in_a_stable_order" {
   command = plan
 
   variables {
-    pii_entity_actions = { EMAIL = "NONE" }
+    pii_entity_actions = {
+      PHONE = { input = "NONE", output = "ANONYMIZE" }
+      EMAIL = { input = "NONE", output = "ANONYMIZE" }
+      NAME  = { input = "ANONYMIZE", output = "ANONYMIZE" }
+    }
+  }
+
+  assert {
+    condition = [
+      for e in aws_bedrock_guardrail.this.sensitive_information_policy_config[0].pii_entities_config : e.type
+    ] == ["EMAIL", "NAME", "PHONE"]
+    error_message = "the guardrail must send its PII entities in their types' lexical order, the same at every plan"
+  }
+}
+
+run "an_unknown_pii_action_is_refused" {
+  command = plan
+
+  variables {
+    pii_entity_actions = { EMAIL = { input = "MASK", output = "ANONYMIZE" } }
+  }
+
+  expect_failures = [var.pii_entity_actions]
+}
+
+run "a_pii_type_that_is_none_both_ways_is_refused" {
+  command = plan
+
+  variables {
+    pii_entity_actions = { EMAIL = { input = "NONE", output = "NONE" } }
   }
 
   expect_failures = [var.pii_entity_actions]
@@ -219,7 +262,7 @@ run "an_unknown_pii_type_is_refused" {
   command = plan
 
   variables {
-    pii_entity_actions = { SOCIAL_SECURITY = "BLOCK" }
+    pii_entity_actions = { SOCIAL_SECURITY = { input = "BLOCK", output = "BLOCK" } }
   }
 
   expect_failures = [var.pii_entity_actions]

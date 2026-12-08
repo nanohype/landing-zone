@@ -313,8 +313,10 @@ run "a_boundary_that_is_not_a_policy_arn_is_refused" {
 # ── the metadata store's Aurora readers ──
 #
 # rds_readers adds Aurora replicas beside the metadata store's first instance,
-# each in a zone the others are not in, so a failover promotes one in about half
-# a minute instead of waiting for Aurora to replace the instance.
+# each new one in the zone the cluster's instances then occupy least, so a
+# failover promotes a reader in another zone in about half a minute instead of
+# waiting for Aurora to replace the instance. Every instance sits in promotion
+# tier 0, where a Serverless v2 reader scales with the writer.
 # modules/aws/aurora-instances' own suite holds the placement rules; these runs
 # hold the wiring into it.
 
@@ -346,6 +348,11 @@ run "rds_readers_puts_each_reader_away_from_the_writer" {
   assert {
     condition     = module.tenant["t1"].aurora_instances == { one = "us-east-1a", "reader-1" = "us-east-1b" }
     error_message = "One reader must sit in the zone its writer is not in, got ${jsonencode(module.tenant["t1"].aurora_instances)}."
+  }
+
+  assert {
+    condition     = module.tenant["t1"].aurora_promotion_tiers == { one = 0, "reader-1" = 0 }
+    error_message = "Every metadata-store instance must be created in promotion tier 0, got ${jsonencode(module.tenant["t1"].aurora_promotion_tiers)}."
   }
 }
 

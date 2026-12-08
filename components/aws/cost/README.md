@@ -16,10 +16,10 @@
 | budget\_alert\_emails | Email addresses for budget notifications | `list(string)` | `[]` | no |
 | budget\_alert\_thresholds | Percentage thresholds for budget alerts | `list(number)` | <pre>[<br/>  50,<br/>  80,<br/>  100,<br/>  120<br/>]</pre> | no |
 | enable\_anomaly\_detection | Enable AWS Cost Anomaly Detection | `bool` | `true` | no |
-| enable\_tenant\_anomaly\_detection | Watch each tenant's spend for anomalies: one Cost Anomaly Detection monitor per PlatformId in tenant\_platform\_ids, alerting the cost-alerts topic as soon as a tenant's anomaly reaches tenant\_anomaly\_threshold. PlatformId must be an active cost allocation tag (org-cost's cost\_allocation\_tag\_keys), or the monitors see no spend. | `bool` | `false` | no |
+| enable\_tenant\_anomaly\_detection | Watch each tenant's spend for anomalies: one Cost Anomaly Detection monitor per PlatformId in tenant\_platform\_ids, alerting the cost-alerts topic as soon as a tenant's anomaly reaches tenant\_anomaly\_threshold. PlatformId must be an active cost allocation tag (cost\_allocation\_tag\_keys in the management repository's org-cost leaf), or the monitors see no spend. | `bool` | `false` | no |
 | tags | Additional tags | `map(string)` | `{}` | no |
 | tenant\_anomaly\_threshold | Dollar threshold for tenant anomaly alerts | `number` | `100` | no |
-| tenant\_platform\_ids | The PlatformId of each tenant whose spend gets its own anomaly monitor: <cluster\_name>-<platform>, the value tenant-substrate tags every one of that tenant's datastores with, and the operator's budgets query. Read only while enable\_tenant\_anomaly\_detection is on. | `set(string)` | `[]` | no |
+| tenant\_platform\_ids | The PlatformId of each tenant whose spend gets its own anomaly monitor: <cluster\_name>-<platform>, the value tenant-substrate tags every one of that tenant's datastores with, and the operator's budgets query. Kept by hand, so it drifts from the Platform CRs: change it with the environment's tenants.selection.yaml. Read only while enable\_tenant\_anomaly\_detection is on. | `set(string)` | `[]` | no |
 
 ### Outputs
 

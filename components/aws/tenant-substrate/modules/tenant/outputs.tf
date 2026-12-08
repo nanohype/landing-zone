@@ -66,3 +66,11 @@ output "relational_instances" {
   description = "Each relational datastore's Aurora instances and the zone each sits in, keyed by datastore and then by instance (one, reader-1, ...). A datastore that runs no readers leaves its one instance's zone to AWS, shown as null."
   value       = { for name, placement in module.relational_instances : name => placement.availability_zones }
 }
+
+output "relational_promotion_tiers" {
+  description = "The promotion tier each relational datastore's Aurora instances are created in, keyed as relational_instances is."
+  value = {
+    for name, instances in local.relational_instance_settings :
+    name => { for key, instance in instances : key => instance.promotion_tier }
+  }
+}

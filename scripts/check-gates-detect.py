@@ -683,6 +683,20 @@ def mutations() -> list[Mutation]:
             marker=token("check-aurora-readers.py"),
         ),
         Mutation(
+            "check-management-unapplied.py",
+            "deploy.yml offers the org environment as a dispatch choice",
+            # The real shape: one more option on the environment input, which
+            # becomes the environment segment of the leaf the plan runs in.
+            lambda t: _edit(
+                t,
+                ".github/workflows/deploy.yml",
+                "          - production\n      component:\n",
+                "          - production\n          - org # " + token("check-management-unapplied.py")
+                + "\n      component:\n",
+            ),
+            marker=token("check-management-unapplied.py"),
+        ),
+        Mutation(
             "no-placeholders.sh",
             "a placeholder sentinel survives into deploy config",
             lambda t: _append(

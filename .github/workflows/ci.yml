@@ -928,6 +928,25 @@ jobs:
       - run: python3 scripts/check-aurora-readers.py
       - run: python3 scripts/check-aurora-readers.py --self-test
 
+  # The management account's leaves are applied by hand from the owner's private
+  # management repository; the tree here is reference wiring with the estate's
+  # values left empty, so a workflow that planned or applied it would plan against
+  # the real organization without them.
+  management-unapplied:
+    name: No Workflow Plans Or Applies The Management Account
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml==6.0.4
+      - run: python3 scripts/check-management-unapplied.py
+      - run: python3 scripts/check-management-unapplied.py --self-test
+
   # A job with no timeout-minutes inherits GitHub's 360-minute default, which is a
   # six-hour bill for a job that stopped making progress. On drift.yml's weekday
   # schedule a hung run is still holding a runner when the next one starts, so the
@@ -1696,6 +1715,7 @@ jobs:
         backup-coverage,
         production-alert-recipients,
         aurora-readers,
+        management-unapplied,
         named-paths,
         deploy-order,
         network-deadlines,

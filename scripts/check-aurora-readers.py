@@ -28,8 +28,9 @@ variables.tf. The gate reads literals, so a value it cannot read as a whole
 number is refused rather than trusted. Comments are blanked first, so a
 commented-out input sets nothing.
 
-A Platform CR's own readers hold over relational_readers by design. This gate
-does not read the CRs.
+It reads only the leaves, their envcommon files and the component defaults. A
+relational datastore whose Platform CR sets readers of its own runs that count
+in every environment, by design, and nothing here checks it.
 
 ANTI-VACUITY
 

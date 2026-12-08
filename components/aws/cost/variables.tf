@@ -75,7 +75,7 @@ variable "team" {
 }
 
 variable "enable_tenant_anomaly_detection" {
-  description = "Watch each tenant's spend for anomalies: one Cost Anomaly Detection monitor per PlatformId in tenant_platform_ids, alerting the cost-alerts topic as soon as a tenant's anomaly reaches tenant_anomaly_threshold. PlatformId must be an active cost allocation tag (org-cost's cost_allocation_tag_keys), or the monitors see no spend."
+  description = "Watch each tenant's spend for anomalies: one Cost Anomaly Detection monitor per PlatformId in tenant_platform_ids, alerting the cost-alerts topic as soon as a tenant's anomaly reaches tenant_anomaly_threshold. PlatformId must be an active cost allocation tag (cost_allocation_tag_keys in the management repository's org-cost leaf), or the monitors see no spend."
   type        = bool
   default     = false
 
@@ -91,7 +91,7 @@ variable "enable_tenant_anomaly_detection" {
 }
 
 variable "tenant_platform_ids" {
-  description = "The PlatformId of each tenant whose spend gets its own anomaly monitor: <cluster_name>-<platform>, the value tenant-substrate tags every one of that tenant's datastores with, and the operator's budgets query. Read only while enable_tenant_anomaly_detection is on."
+  description = "The PlatformId of each tenant whose spend gets its own anomaly monitor: <cluster_name>-<platform>, the value tenant-substrate tags every one of that tenant's datastores with, and the operator's budgets query. Kept by hand, so it drifts from the Platform CRs: change it with the environment's tenants.selection.yaml. Read only while enable_tenant_anomaly_detection is on."
   type        = set(string)
   default     = []
 

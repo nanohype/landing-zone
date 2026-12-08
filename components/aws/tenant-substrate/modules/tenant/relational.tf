@@ -23,6 +23,18 @@ module "relational_instances" {
   readers            = coalesce(each.value.relational.readers, var.relational_readers)
 }
 
+# What each relational datastore's Aurora instances are created with: the zone
+# relational_instances places each in, and promotion tier 0 (see `instances`
+# below).
+locals {
+  relational_instance_settings = {
+    for name, placement in module.relational_instances : name => {
+      for key, zone in placement.availability_zones :
+      key => { availability_zone = zone, promotion_tier = 0 }
+    }
+  }
+}
+
 module "relational" {
   source   = "terraform-aws-modules/rds-aurora/aws"
   version  = "~> 10.0"
@@ -70,10 +82,11 @@ module "relational" {
   }
 
   cluster_instance_class = "db.serverless"
-  # The first instance, then one reader per replica asked for, each in a zone
-  # the others do not hold, so a reader survives the loss of the writer's host or
-  # zone and a failover promotes it in about half a minute instead of waiting for
-  # Aurora to replace the instance. The keys name instances, not roles: a new
+  # The first instance, then one reader per replica asked for, each new one in the
+  # zone the cluster's instances then occupy least, so no two share a zone while
+  # there are zones to spare. A reader in another zone survives the loss of the
+  # writer's host or zone, and a failover promotes it in about half a minute
+  # instead of waiting for Aurora to replace the instance. The keys name instances, not roles: a new
   # cluster's instances are created together and any of them can come up as the
   # writer, and a failover makes a reader the writer.
   #
@@ -82,8 +95,8 @@ module "relational" {
   # failover promotes already runs at the writer's capacity; one in tier 2 or
   # above scales with its own load alone, and takes the writes undersized.
   instances = {
-    for key, zone in module.relational_instances[each.key].availability_zones :
-    key => { availability_zone = zone, promotion_tier = 0 }
+    for key, instance in local.relational_instance_settings[each.key] :
+    key => { availability_zone = instance.availability_zone, promotion_tier = instance.promotion_tier }
   }
 
   backup_retention_period = each.value.relational.backup_retention_days
