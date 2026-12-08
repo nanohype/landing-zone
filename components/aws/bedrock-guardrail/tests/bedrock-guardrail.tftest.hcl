@@ -171,3 +171,66 @@ run "the_guardrail_and_its_version_are_published_for_callers" {
     error_message = "the guardrail's numbered version must be published at /eks-agent-platform/<environment>/bedrock-guardrail/guardrail_version, and output"
   }
 }
+
+# The personal-information filter: by default it masks email addresses, phone
+# numbers and card numbers, and blocks US social security numbers.
+run "the_guardrail_filters_personal_information" {
+  command = plan
+
+  assert {
+    condition = {
+      for e in aws_bedrock_guardrail.this.sensitive_information_policy_config[0].pii_entities_config : e.type => e.action
+      } == {
+      EMAIL                     = "ANONYMIZE"
+      PHONE                     = "ANONYMIZE"
+      CREDIT_DEBIT_CARD_NUMBER  = "ANONYMIZE"
+      US_SOCIAL_SECURITY_NUMBER = "BLOCK"
+    }
+    error_message = "by default the guardrail must mask email addresses, phone numbers and card numbers, and block US social security numbers"
+  }
+}
+
+run "pii_actions_follow_their_input" {
+  command = plan
+
+  variables {
+    pii_entity_actions = { NAME = "BLOCK", ADDRESS = "ANONYMIZE" }
+  }
+
+  assert {
+    condition = {
+      for e in aws_bedrock_guardrail.this.sensitive_information_policy_config[0].pii_entities_config : e.type => e.action
+    } == { NAME = "BLOCK", ADDRESS = "ANONYMIZE" }
+    error_message = "the guardrail must filter exactly the PII types pii_entity_actions names, with their actions"
+  }
+}
+
+run "a_pii_action_of_none_is_refused" {
+  command = plan
+
+  variables {
+    pii_entity_actions = { EMAIL = "NONE" }
+  }
+
+  expect_failures = [var.pii_entity_actions]
+}
+
+run "an_unknown_pii_type_is_refused" {
+  command = plan
+
+  variables {
+    pii_entity_actions = { SOCIAL_SECURITY = "BLOCK" }
+  }
+
+  expect_failures = [var.pii_entity_actions]
+}
+
+run "no_pii_types_is_refused" {
+  command = plan
+
+  variables {
+    pii_entity_actions = {}
+  }
+
+  expect_failures = [var.pii_entity_actions]
+}

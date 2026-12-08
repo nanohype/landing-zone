@@ -59,6 +59,62 @@ variable "prompt_attack_strength" {
   }
 }
 
+variable "pii_entity_actions" {
+  description = "What the guardrail does with each type of personal information it finds in a prompt or a response, keyed by Bedrock's PII entity type: ANONYMIZE replaces it with the type's tag, and BLOCK refuses the call with the blocked messaging. The default masks email addresses, phone numbers and card numbers, and blocks US social security numbers."
+  type        = map(string)
+  default = {
+    EMAIL                     = "ANONYMIZE"
+    PHONE                     = "ANONYMIZE"
+    CREDIT_DEBIT_CARD_NUMBER  = "ANONYMIZE"
+    US_SOCIAL_SECURITY_NUMBER = "BLOCK"
+  }
+
+  # NONE is left out, as for the content filters: it detects and does nothing.
+  validation {
+    condition     = length(var.pii_entity_actions) > 0 && alltrue([for a in values(var.pii_entity_actions) : contains(["ANONYMIZE", "BLOCK"], a)])
+    error_message = "pii_entity_actions must name at least one PII type, each with ANONYMIZE or BLOCK."
+  }
+
+  # The types Bedrock's GuardrailPiiEntityConfig accepts; any other fails at
+  # apply, after a plan that showed nothing.
+  validation {
+    condition = alltrue([for t in keys(var.pii_entity_actions) : contains([
+      "ADDRESS",
+      "AGE",
+      "AWS_ACCESS_KEY",
+      "AWS_SECRET_KEY",
+      "CA_HEALTH_NUMBER",
+      "CA_SOCIAL_INSURANCE_NUMBER",
+      "CREDIT_DEBIT_CARD_CVV",
+      "CREDIT_DEBIT_CARD_EXPIRY",
+      "CREDIT_DEBIT_CARD_NUMBER",
+      "DRIVER_ID",
+      "EMAIL",
+      "INTERNATIONAL_BANK_ACCOUNT_NUMBER",
+      "IP_ADDRESS",
+      "LICENSE_PLATE",
+      "MAC_ADDRESS",
+      "NAME",
+      "PASSWORD",
+      "PHONE",
+      "PIN",
+      "SWIFT_CODE",
+      "UK_NATIONAL_HEALTH_SERVICE_NUMBER",
+      "UK_NATIONAL_INSURANCE_NUMBER",
+      "UK_UNIQUE_TAXPAYER_REFERENCE_NUMBER",
+      "URL",
+      "USERNAME",
+      "US_BANK_ACCOUNT_NUMBER",
+      "US_BANK_ROUTING_NUMBER",
+      "US_INDIVIDUAL_TAX_IDENTIFICATION_NUMBER",
+      "US_PASSPORT_NUMBER",
+      "US_SOCIAL_SECURITY_NUMBER",
+      "VEHICLE_IDENTIFICATION_NUMBER",
+    ], t)])
+    error_message = "pii_entity_actions has a key that is not a Bedrock PII entity type (EMAIL, PHONE, NAME, ADDRESS, US_SOCIAL_SECURITY_NUMBER, ...)."
+  }
+}
+
 variable "blocked_input_messaging" {
   description = "The text a caller receives in place of a model response when the guardrail blocks the prompt."
   type        = string

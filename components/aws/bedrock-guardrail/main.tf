@@ -2,7 +2,8 @@
 # Bedrock guardrail — the one guardrail every agent-platform model call carries
 #
 # The account's guardrail for the agent platform: content filters on prompts and
-# responses, and a prompt-attack filter on prompts. A model call names it with
+# responses, a prompt-attack filter on prompts, and a personal-information filter
+# that masks or blocks the PII types pii_entity_actions names. A model call names it with
 # guardrailIdentifier and guardrailVersion (InvokeModel's headers, or Converse's
 # guardrailConfig). agent-iam can hold every tenant model call to it: with
 # enforce_bedrock_guardrail on, the tenant baseline grants Bedrock invocation only
@@ -33,7 +34,7 @@ locals {
 
 resource "aws_bedrock_guardrail" "this" {
   name                      = local.name
-  description               = "Content and prompt-attack filters on every agent-platform model call in ${var.environment}"
+  description               = "Content, prompt-attack and personal-information filters on every agent-platform model call in ${var.environment}"
   blocked_input_messaging   = var.blocked_input_messaging
   blocked_outputs_messaging = var.blocked_outputs_messaging
 
@@ -53,6 +54,18 @@ resource "aws_bedrock_guardrail" "this" {
       type            = "PROMPT_ATTACK"
       input_strength  = var.prompt_attack_strength
       output_strength = "NONE"
+    }
+  }
+
+  # Personal information found in a prompt or a response: ANONYMIZE replaces it
+  # with its type's tag, BLOCK refuses the call with the blocked messaging.
+  sensitive_information_policy_config {
+    dynamic "pii_entities_config" {
+      for_each = var.pii_entity_actions
+      content {
+        type   = pii_entities_config.key
+        action = pii_entities_config.value
+      }
     }
   }
 
@@ -77,6 +90,7 @@ resource "aws_bedrock_guardrail_version" "this" {
   lifecycle {
     replace_triggered_by = [
       aws_bedrock_guardrail.this.content_policy_config,
+      aws_bedrock_guardrail.this.sensitive_information_policy_config,
       aws_bedrock_guardrail.this.blocked_input_messaging,
       aws_bedrock_guardrail.this.blocked_outputs_messaging,
     ]

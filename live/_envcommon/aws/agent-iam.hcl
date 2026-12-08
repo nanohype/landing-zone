@@ -54,12 +54,15 @@ dependency "secrets" {
 }
 
 # The guardrail the tenant baseline and boundary name once
-# enforce_bedrock_guardrail is on in a leaf. bedrock-guardrail depends on nothing,
-# so it applies ahead of this; off, the ARN changes no policy.
+# enforce_bedrock_guardrail is on in a leaf, and whose id and version agent-iam
+# publishes for the operator. bedrock-guardrail depends on nothing, so it applies
+# ahead of this; off, the ARN changes no policy.
 dependency "bedrock_guardrail" {
   config_path = "../bedrock-guardrail"
   mock_outputs = {
-    guardrail_arn = "arn:aws:bedrock:us-east-1:123456789012:guardrail/mockguardrail"
+    guardrail_arn     = "arn:aws:bedrock:us-east-1:123456789012:guardrail/mockguardrail"
+    guardrail_id      = "mockguardrail"
+    guardrail_version = "1"
   }
   mock_outputs_allowed_terraform_commands = get_env("MOCK_OUTPUTS_IN_PLAN", "true") == "true" ? ["init", "validate", "plan", "destroy"] : ["init", "validate", "destroy"]
   mock_outputs_merge_strategy_with_state  = "shallow"
@@ -71,6 +74,8 @@ inputs = {
   cluster_name      = dependency.cluster.outputs.cluster_name
   data_kms_key_arn  = dependency.secrets.outputs.kms_key_arn
 
-  bedrock_guardrail_arn = dependency.bedrock_guardrail.outputs.guardrail_arn
-  team                  = "platform"
+  bedrock_guardrail_arn     = dependency.bedrock_guardrail.outputs.guardrail_arn
+  bedrock_guardrail_id      = dependency.bedrock_guardrail.outputs.guardrail_id
+  bedrock_guardrail_version = dependency.bedrock_guardrail.outputs.guardrail_version
+  team                      = "platform"
 }

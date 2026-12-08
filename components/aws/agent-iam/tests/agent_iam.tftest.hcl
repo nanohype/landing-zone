@@ -868,3 +868,53 @@ run "enforced_tenant_tags_hold_minted_roles_to_their_platform" {
     error_message = "the kill switch's platform.nanohype.dev/* tags must stay writable on a minted role"
   }
 }
+
+# ── The account guardrail, published for the operator under the cluster's prefix. ──
+run "the_guardrail_is_published_for_the_operator" {
+  command = plan
+
+  variables {
+    bedrock_guardrail_id      = "mockguardrail"
+    bedrock_guardrail_version = "2"
+  }
+
+  assert {
+    condition = (
+      aws_ssm_parameter.guardrail_id[0].name == "/eks-agent-platform/development-platform/agent-iam/guardrail_id"
+      && aws_ssm_parameter.guardrail_id[0].value == "mockguardrail"
+      && aws_ssm_parameter.guardrail_version[0].name == "/eks-agent-platform/development-platform/agent-iam/guardrail_version"
+      && aws_ssm_parameter.guardrail_version[0].value == "2"
+    )
+    error_message = "the guardrail's id and numbered version must be published at /eks-agent-platform/<cluster_name>/agent-iam/guardrail_id and guardrail_version"
+  }
+}
+
+run "no_guardrail_publishes_nothing" {
+  command = plan
+
+  assert {
+    condition     = length(aws_ssm_parameter.guardrail_id) == 0 && length(aws_ssm_parameter.guardrail_version) == 0
+    error_message = "with no guardrail wired, agent-iam must publish no guardrail parameters"
+  }
+}
+
+run "a_guardrail_id_without_its_version_is_refused" {
+  command = plan
+
+  variables {
+    bedrock_guardrail_id = "mockguardrail"
+  }
+
+  expect_failures = [aws_ssm_parameter.guardrail_id]
+}
+
+run "a_draft_guardrail_version_is_refused" {
+  command = plan
+
+  variables {
+    bedrock_guardrail_id      = "mockguardrail"
+    bedrock_guardrail_version = "DRAFT"
+  }
+
+  expect_failures = [var.bedrock_guardrail_version]
+}
