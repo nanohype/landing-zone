@@ -36,7 +36,7 @@ variable "observability_tier" {
 }
 
 variable "otel_log_retention_days" {
-  description = "On a floor-tier cluster, how many days this component keeps /aws/otel/<cluster_name>/logs, the log group the cluster's OpenTelemetry gateway writes to and Falco's page reads. It creates the group there, so the gateway's exporter should leave its own log_retention unset. On a full-tier cluster the gateway creates the group, and this is not read."
+  description = "On a floor-tier cluster, how many days this component keeps /aws/otel/<cluster_name>/logs, the log group the cluster's OpenTelemetry gateway writes every pod's logs to and Falco's page reads. The component creates the group before the gateway first writes. The gateway's own log_retention, 30 in eks-gitops, applies only to a group the exporter creates itself, so keep the two equal. A full-tier cluster's gateway sends its logs to Loki, so there the component creates no group and this is not read."
   type        = number
   default     = 30
 

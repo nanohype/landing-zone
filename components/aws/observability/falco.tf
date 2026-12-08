@@ -7,8 +7,8 @@
 # OpenTelemetry gateway writes:
 #
 #   - Falco's event records, in /aws/otel/<cluster>/logs. Each detection is one
-#     record, so a metric filter counts detections exactly, whatever happens to
-#     the gateway. This is the page.
+#     record, so a metric filter on Falco's own container counts detections
+#     exactly, whatever happens to the gateway. This is the page.
 #   - Falco's rule-match counter, falcosecurity_falco_rules_matches_total, which
 #     the gateway's awsemf exporter writes to Platform/OTel as the change since
 #     its last point, one series per rule and node. That point lives in each
@@ -27,15 +27,16 @@
 locals {
   falco_alarms = var.enable_cluster_alarms && var.observability_tier == "floor"
 
-  # Falco writes each event as JSON with its priority by name. The gateway's
-  # CloudWatch Logs exporter writes that JSON either as the record itself or as
-  # a string inside its own JSON, where every quote is escaped, so the pattern
-  # takes an optional backslash before each quote. CloudWatch's filter regex has
-  # no grouping and accepts no literal quote or backslash: \x22 is a quote,
-  # \x5C a backslash, and | separates whole alternatives.
-  falco_event_pattern = format("%%%s%%", join("|", [
-    for p in ["Emergency", "Alert", "Critical"] : "priority\\x5C?\\x22:\\x5C?\\x22${p}\\x5C?\\x22"
-  ]))
+  # A record as the floor gateway writes it. Its CloudWatch Logs exporter runs
+  # with raw_log off, so each record is the exporter's own JSON: Falco's event
+  # (json_output) is an escaped string in body, and the pod's k8s.* attributes
+  # are in resource. The pattern takes Falco's container from resource, and
+  # matches body, which CloudWatch decodes first, against the priority.
+  # CloudWatch's filter regex has no grouping and accepts no literal quote: \x22
+  # is a quote, and | separates whole alternatives. The quote before priority
+  # keeps a key that only ends in priority, such as task_priority, out.
+  falco_priority_regex = join("|", [for p in ["Emergency", "Alert", "Critical"] : "\\x22priority\\x22:\\x22${p}\\x22"])
+  falco_event_pattern  = "{ $.resource.['k8s.container.name'] = \"falco\" && $.body = %${local.falco_priority_regex}% }"
 
   falco_query = join(" ", concat(
     [
@@ -46,10 +47,14 @@ locals {
   ))
 }
 
-# The log group the gateway writes the cluster's logs to. Created here so the
-# metric filter below has one to read before the gateway first writes, and so
-# its retention is set in code: the gateway's exporter should leave its own
-# log_retention unset. On a full-tier cluster the gateway creates it.
+# The log group the floor gateway writes every pod's logs to. A full-tier
+# gateway sends them to Loki instead, so only a floor-tier cluster has one.
+# Created here, before the gateway first writes, so the metric filter below has
+# a group to read and its retention is set in code: the gateway's own
+# log_retention applies only to a group the exporter creates. A group the
+# gateway created first is imported, and a cluster moving from floor to full
+# destroys this one, with every pod's logs it still holds (docs/operations.md,
+# Falco detections).
 resource "aws_cloudwatch_log_group" "otel_logs" {
   count = local.falco_alarms ? 1 : 0
 

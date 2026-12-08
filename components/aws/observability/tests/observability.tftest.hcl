@@ -678,9 +678,28 @@ run "a_floor_cluster_pages_on_a_critical_falco_event" {
   assert {
     condition = (
       aws_cloudwatch_log_metric_filter.falco_critical_events[0].log_group_name == "/aws/otel/development-platform/logs"
-      && aws_cloudwatch_log_metric_filter.falco_critical_events[0].pattern == "%priority\\x5C?\\x22:\\x5C?\\x22Emergency\\x5C?\\x22|priority\\x5C?\\x22:\\x5C?\\x22Alert\\x5C?\\x22|priority\\x5C?\\x22:\\x5C?\\x22Critical\\x5C?\\x22%"
+      && aws_cloudwatch_log_metric_filter.falco_critical_events[0].pattern == "{ $.resource.['k8s.container.name'] = \"falco\" && $.body = %\\x22priority\\x22:\\x22Emergency\\x22|\\x22priority\\x22:\\x22Alert\\x22|\\x22priority\\x22:\\x22Critical\\x22% }"
     )
-    error_message = "the metric filter must match a Falco record at Emergency, Alert or Critical, its quotes escaped or not, got ${aws_cloudwatch_log_metric_filter.falco_critical_events[0].pattern}"
+    error_message = "the metric filter must read Falco's container and its priority, got ${aws_cloudwatch_log_metric_filter.falco_critical_events[0].pattern}"
+  }
+
+  # A record as the floor gateway writes it, raw_log off: Falco's JSON is an
+  # escaped string in body, and the pod's attributes are in resource.
+  #   {"body":"{\"hostname\":\"ip-10-0-1-5\",\"output\":\"Shell spawned in a container\",\"priority\":\"Critical\",\"rule\":\"Terminal shell in container\",\"source\":\"syscall\"}","resource":{"k8s.container.name":"falco","k8s.namespace.name":"falco"}}
+  # CloudWatch decodes body before matching it, so the pattern's regex meets
+  # Falco's JSON as below. RE2 reads \x22 as CloudWatch does.
+  assert {
+    condition = alltrue([
+      for body, want in {
+        "{\"output\":\"Shell spawned in a container\",\"priority\":\"Critical\",\"rule\":\"Terminal shell in container\"}" = true
+        "{\"output\":\"x\",\"priority\":\"Alert\",\"rule\":\"r\"}"                                                         = true
+        "{\"output\":\"x\",\"priority\":\"Emergency\",\"rule\":\"r\"}"                                                     = true
+        "{\"output\":\"saw \\\"priority\\\":\\\"Critical\\\" in a file\",\"priority\":\"Warning\"}"                        = false
+        "{\"task_priority\":\"Alert\"}"                                                                                    = false
+        "{\"priority\":\"Error\",\"rule\":\"r\"}"                                                                          = false
+      } : can(regex(regex("%([^%]*)%", aws_cloudwatch_log_metric_filter.falco_critical_events[0].pattern)[0], body)) == want
+    ])
+    error_message = "the pattern's regex must match Falco's body at Emergency, Alert or Critical, and not a Warning that quotes Critical in its output, another key ending in priority, or an Error"
   }
 
   assert {
@@ -738,7 +757,7 @@ run "a_full_cluster_leaves_falco_to_its_grafana_rule" {
       && length(aws_cloudwatch_metric_alarm.falco_critical_event) == 0
       && length(aws_cloudwatch_metric_alarm.falco_critical_count) == 0
     )
-    error_message = "a full-tier cluster must not alarm on Falco in CloudWatch, or own the gateway's log group: its Grafana rule pages, and the gateway creates the group"
+    error_message = "a full-tier cluster must not alarm on Falco in CloudWatch, or create a log group nothing writes: its Grafana rule pages, and its gateway sends logs to Loki"
   }
 }
 
