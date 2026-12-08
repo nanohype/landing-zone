@@ -107,6 +107,28 @@ run "backup_notifications_key_admits_backup_publisher" {
   }
 }
 
+# The key admitting the publisher is half of it: AWS Backup publishes only where
+# the topic's own policy admits it, for this account and from this vault.
+run "backup_notifications_topic_admits_this_vault_alone" {
+  command = plan
+
+  assert {
+    condition = length([
+      for s in jsondecode(aws_sns_topic_policy.backup_notifications.policy).Statement :
+      s if try(s.Principal.Service, "") == "backup.amazonaws.com"
+      && try(s.Action, "") == "SNS:Publish"
+      && try(s.Condition.StringEquals["aws:SourceAccount"], "") == "123456789012"
+      && try(s.Condition.ArnEquals["aws:SourceArn"], "") == aws_backup_vault.this.arn
+    ]) == 1
+    error_message = "the backup topic's policy must admit backup.amazonaws.com to publish, for this account and from this vault"
+  }
+
+  assert {
+    condition     = toset(aws_backup_vault_notifications.this.backup_vault_events) == toset(["BACKUP_JOB_FAILED", "BACKUP_JOB_EXPIRED", "COPY_JOB_FAILED", "RESTORE_JOB_FAILED"])
+    error_message = "the vault must report backup jobs that fail or run out of their window, failed copies and failed restores"
+  }
+}
+
 # The local vault lock is GOVERNANCE mode, never COMPLIANCE. Governance omits
 # changeable_for_days, keeping the lock removable by an explicit override; COMPLIANCE mode
 # (set by changeable_for_days) is immutable after its grace period — the irreversible door

@@ -84,6 +84,22 @@ run "cost_alerts_key_admits_costalerts_publisher" {
   }
 }
 
+# The key admitting the publisher is half of it: Cost Anomaly Detection publishes
+# only where the topic's own policy admits it.
+run "cost_alerts_topic_admits_costalerts_publisher" {
+  command = plan
+
+  assert {
+    condition = length([
+      for s in jsondecode(aws_sns_topic_policy.cost_alerts.policy).Statement :
+      s if try(s.Principal.Service, "") == "costalerts.amazonaws.com"
+      && try(s.Action, "") == "SNS:Publish"
+      && try(s.Condition.StringEquals["aws:SourceAccount"], "") == "123456789012"
+    ]) == 1
+    error_message = "the cost-alerts topic's policy must admit costalerts.amazonaws.com to publish, scoped by aws:SourceAccount"
+  }
+}
+
 # The monthly budget's cost filter must reference the environment, not carry the
 # text of the expression that would have produced it. HCL escapes a literal "${"
 # by doubling the dollar, so a filter written as a template renders as its own

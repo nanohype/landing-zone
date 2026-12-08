@@ -252,10 +252,40 @@ module "alert_recipients" {
   emailed_topic_arns    = { backup = aws_sns_topic.backup_notifications.arn }
 }
 
+# AWS Backup publishes a vault's events only to a topic whose access policy
+# names backup.amazonaws.com, and a topic's default policy does not: without
+# this statement the vault notifications apply clean and deliver nothing.
+# Backup publishes with the vault as aws:SourceArn, so the statement admits
+# this account's vault alone (AWS Backup's confused deputy guidance).
+resource "aws_sns_topic_policy" "backup_notifications" {
+  arn = aws_sns_topic.backup_notifications.arn
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AllowBackupVaultEvents"
+        Effect    = "Allow"
+        Principal = { Service = "backup.amazonaws.com" }
+        Action    = "SNS:Publish"
+        Resource  = aws_sns_topic.backup_notifications.arn
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = local.account_id }
+          ArnEquals    = { "aws:SourceArn" = aws_backup_vault.this.arn }
+        }
+      },
+    ]
+  })
+}
+
 resource "aws_backup_vault_notifications" "this" {
-  backup_vault_name   = aws_backup_vault.this.name
-  sns_topic_arn       = aws_sns_topic.backup_notifications.arn
-  backup_vault_events = ["BACKUP_JOB_FAILED", "BACKUP_JOB_EXPIRED", "RESTORE_JOB_FAILED"]
+  backup_vault_name = aws_backup_vault.this.name
+  sns_topic_arn     = aws_sns_topic.backup_notifications.arn
+  # Backup jobs that fail or cannot finish in their window, copies to a plan's
+  # copy destination that fail, and restores that fail.
+  backup_vault_events = ["BACKUP_JOB_FAILED", "BACKUP_JOB_EXPIRED", "COPY_JOB_FAILED", "RESTORE_JOB_FAILED"]
+
+  depends_on = [aws_sns_topic_policy.backup_notifications]
 }
 
 ################################################################################

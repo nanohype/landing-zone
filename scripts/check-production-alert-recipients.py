@@ -28,7 +28,7 @@ names the recipient its alerts need:
                   the budget thresholds and the anomaly subscription reach
                   someone.
   backup          alert_email_parameter or a non-empty notification_emails, for
-                  failed backup, copy and restore-test jobs.
+                  failed backup, copy and restore jobs.
   service-quotas  alert_email_parameter or a non-empty notification_emails.
 
 An input counts from the leaf or from its envcommon file, the leaf winning, as
@@ -93,7 +93,7 @@ RULES: dict[str, Pager | Email] = {
     "org-security": Pager("its high-severity security findings page no one"),
     "cost": Email("budget_alert_emails", "its budget thresholds and anomaly alerts reach no one"),
     "org-cost": Email("budget_alert_emails", "the organization's budget thresholds and anomaly alerts reach no one"),
-    "backup": Email("notification_emails", "its failed backup, copy and restore-test jobs reach no one"),
+    "backup": Email("notification_emails", "its failed backup, copy and restore jobs reach no one"),
     "service-quotas": Email("notification_emails", "its quota alerts reach no one"),
 }
 CHECKED = ("observability", *RULES)
