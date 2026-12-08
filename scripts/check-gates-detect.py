@@ -670,6 +670,19 @@ def mutations() -> list[Mutation]:
             marker=token("check-role-boundaries.py"),
         ),
         Mutation(
+            "check-aurora-readers.py",
+            "a production druid tenant drops its Aurora reader",
+            # The real shape: the count lowered to 0, so production's metadata
+            # store runs no failover target, and the plan still succeeds.
+            lambda t: _edit(
+                t,
+                "live/aws/workload-production/us-east-1/production/druid/terragrunt.hcl",
+                "      rds_readers = 1\n",
+                "      rds_readers = 0 # " + token("check-aurora-readers.py") + "\n",
+            ),
+            marker=token("check-aurora-readers.py"),
+        ),
+        Mutation(
             "no-placeholders.sh",
             "a placeholder sentinel survives into deploy config",
             lambda t: _append(

@@ -178,6 +178,7 @@ Using `task apply ACCOUNT=<account> REGION=<region> ENVIRONMENT=<env>` (without 
 | **architecture-components** | Runs `scripts/check-architecture-components.sh` -- the architecture doc's component inventory must be the components that exist, both directions; CLAUDE.md's layer list is checked in the omission direction only. A documented component that is gone sends a reader to a missing directory; a component no table names is quieter and worse, because the doc reads as complete. |
 | **teardown-gates** | Runs `scripts/check-teardown-gates.py` -- in a component declaring `force_destroy_buckets`, every teardown-gate attribute must resolve permissively when the lever is set, and every protectable resource must carry one, and a gate attribute may sit only on a kind the script classifies as protectable. A module without the lever declares why in the script's EXEMPT table, and names in GATELESS_HELD the kinds it holds that carry no gate, so a kind dropped from the script's table is reported while the tree still holds it. `--self-test` builds a module per protectable kind and requires each gate to be reported when pinned closed and when left off. No tflint or checkov rule covers `force_destroy` or `deletion_protection`, and a `tofu test` assert cannot reach a grandchild module's attributes. |
 | **tenant-schema-readers** | Runs `scripts/check-tenant-schema-readers.py` -- every field a `tenants` object type declares must be read by a resource in that component. A field with no reader is a control an operator can set, sees accepted, and believes is in force. |
+| **aurora-readers** | Runs `scripts/check-aurora-readers.py` -- `relational_readers` in every tenant-substrate leaf, and `rds_readers` for every druid tenant, resolve to 1 in production and 0 in development and staging. A leaf that drops the count plans and applies with no reader, and nothing reports the missing failover target until the writer fails. |
 | **name-lengths** | Runs `scripts/check-name-lengths.py` -- every IAM role, user, policy and instance-profile name and every S3 bucket name the tree composes, and the name inputs of the registry modules it lists, must fit AWS's limit for every value the root's `length()` validations accept. AWS refuses an over-long name at apply, after a plan that showed nothing, with the resources ahead of it already created. It also holds each input envcommon fills from another root's output (`cluster_name = dependency.cluster.outputs.cluster_name`) within what the producing root's validations accept, so the producer refuses at its own plan a name its consumer would refuse after the producer is built. |
 | **role-boundaries** | Runs `scripts/check-role-boundaries.py` -- every IAM role the tree creates must carry a permissions boundary its component controls: an `aws_iam_role` or `aws_iam_user` resource, every call into a module whose roles read a boundary input, and every role a registry module call switches on (`REGISTRY_ROLES`: the eks cluster and node-group roles, both karpenter roles, the rds-aurora monitoring role, the vpc flow-log role, an s3-bucket file system's role). The boundary must resolve, through locals and conditionals, to the component's boundary input (`permissions_boundary_arn`, or a prefixed one such as `cluster_permissions_boundary_arn`) or to a boundary policy the component creates itself. A role created without one plans, applies and works, and the fleet roles' CreateRole gate then refuses it in a vend, after a plan that showed nothing. |
 | **deploy-order** | Runs `scripts/check-deploy-order.py` -- the [deployment order](#deployment-order) applies each component after every component its workload leaves depend on, in any environment, and each entry names exactly those components or says it is standalone; `docs/first-deploy-aws.md` applies each component after what it depends on. Both documents had put `cluster-bootstrap` ahead of the `cluster-addons`, `dns` and `managed-monitoring` leaves it reads, so following either failed its plan. |
@@ -479,6 +480,21 @@ component for the full schema:
 | **pipeline** | `batch_enabled`, `msk_enabled`, `batch_max_vcpus`, `batch_type` |
 | **governance** | `event_bridge_enabled`, `point_in_time_recovery`, `deletion_protection` |
 | **tenant-substrate** | per-datastore: `deletion_policy`, plus the `relational` / `keyValue` / `objectStore` / `queue` / `cache` / `stream` blocks the Platform CR declares. A `relational` block that sets no `readers` takes the leaf's `relational_readers` |
+
+**Aurora readers.** `rds_readers`, and `relational_readers` or a relational datastore's own `readers`, run Aurora replicas beside a cluster's first instance. New instances are placed one at a time, each in the zone the cluster's instances then occupy least. Production's leaves run one reader, and development's and staging's none (`scripts/check-aurora-readers.py`). The instance keys (`one`, `reader-1`, ...) name instances, not roles: a new cluster's instances are created together and any of them can come up as the writer, and a failover makes a reader the writer.
+
+Lowering the count removes the highest-numbered `reader-N`. If a failover has made that instance the writer, deleting it forces a second failover. Before lowering it, read which instance writes:
+
+```bash
+aws rds describe-db-clusters --db-cluster-identifier <cluster> \
+  --query 'DBClusters[0].DBClusterMembers[].[DBInstanceIdentifier,IsClusterWriter]' --output text
+```
+
+If the writer is an instance about to be removed, fail over first to one that stays, and wait for the failover to finish:
+
+```bash
+aws rds failover-db-cluster --db-cluster-identifier <cluster> --target-db-instance-identifier <cluster>-one
+```
 
 ## Monitoring and Alerting
 
