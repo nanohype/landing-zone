@@ -100,7 +100,7 @@ The `for_each` pattern over a `tenants` map gives each tenant isolated AWS resou
 
 ### Organization Layer
 
-Components deployed once in the management account to establish cross-account governance and shared infrastructure.
+Components deployed once in the management account to establish cross-account governance and shared infrastructure. They are applied from the owner's private management repository, which sources them from this one at a pinned commit; `live/aws/management/` here is their reference wiring (`live/aws/management/README.md`).
 
 | Component | What it provisions |
 |-----------|--------------------|
@@ -368,7 +368,7 @@ The `break-glass` component provisions emergency access IAM roles with SNS alert
 
 ### SSO / Identity
 
-The `org-identity` component manages IAM Identity Center -- permission sets, groups, and account assignments. The set is defined in the org-identity leaf rather than listed here, because a list of them is a count that goes stale at the next one added: `grep -n '^    [A-Za-z].* = {' live/aws/management/*/org/org-identity/terragrunt.hcl` answers it.
+The `org-identity` component manages IAM Identity Center -- permission sets, groups, and account assignments. The set is defined in the org-identity leaf rather than listed here, because a list of them is a count that goes stale at the next one added: `grep -n '^    [A-Za-z].* = {' live/aws/management/*/org/org-identity/terragrunt.hcl` answers it, here for the reference wiring and in the management repository for the applied set.
 
 ## State Management
 

@@ -363,8 +363,9 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
   out, and the OU ids it would name are estate values a substrate repo does not
   hold. **Until an operator binds a guardrail, its threat is unmitigated** — the
   policies exist and govern nothing. Name the OU ids per guardrail in
-  `guardrail_targets` in `live/aws/management/<region>/org/org-scp/terragrunt.hcl`
-  to close them.
+  `guardrail_targets` in the management repository's
+  `live/aws/management/<region>/org/org-scp/terragrunt.hcl` to close them; the
+  leaf here is its reference wiring.
 - **Repudiation of emergency access** — Mitigated: `break-glass` roles fire an SNS
   alert on assumption and cap `max_session_duration` (default 1h). Identity Center
   (`org-identity`) provides least-privilege permission sets rather than shared

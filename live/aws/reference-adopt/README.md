@@ -45,9 +45,11 @@ rendered by the evaluate job with every other leaf, and never applied.
 
 The owner side has to exist first, and today it does not — end to end:
 
-1. `live/aws/management/us-east-1/org/org-networking` mints the IPAM pools, but its
-   committed leaf sets `ram_principals = []`, which gates off all three RAM shares.
-   Without principals, nothing is shared.
+1. `org-networking` mints the IPAM pools, applied from the owner's management
+   repository (`live/aws/management/README.md`). Its reference leaf here sets
+   `ram_principals = []`, which gates off all three RAM shares, so that
+   repository's copy must name the principals. Without principals, nothing is
+   shared.
 2. `components/aws/shared-network` discovers its pool by tag and has **no
    literal-CIDR path** — `cidr = null`, `use_ipam_pool = true`, unconditional, with no
    `cidr` variable at all. Its postcondition fails with "matched 0 pools, expected

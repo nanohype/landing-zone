@@ -196,6 +196,13 @@ tasks:
 
   plan:
     desc: "Plan for ACCOUNT/REGION/ENVIRONMENT/COMPONENT"
+    # Two trees under live/aws/ are reference wiring that CI renders and nothing
+    # here plans, applies or destroys. apply and destroy reuse this list.
+    preconditions: &reference-wiring
+      - sh: '[ "{{.ACCOUNT}}" != management ]'
+        msg: "live/aws/management is reference wiring. The management account's leaves are planned and applied in the owner's private management repository (live/aws/management/README.md)."
+      - sh: '[ "{{.ACCOUNT}}" != reference-adopt ]'
+        msg: "live/aws/reference-adopt is documentation that CI renders, never planned or applied (live/aws/reference-adopt/README.md)."
     cmds:
       - |
         if [ "{{.COMPONENT}}" = "all" ]; then
@@ -206,6 +213,7 @@ tasks:
 
   apply:
     desc: "Apply for ACCOUNT/REGION/ENVIRONMENT/COMPONENT"
+    preconditions: *reference-wiring
     cmds:
       - |
         if [ "{{.COMPONENT}}" = "all" ]; then
@@ -216,6 +224,7 @@ tasks:
 
   destroy:
     desc: "Destroy for ACCOUNT/REGION/ENVIRONMENT/COMPONENT. With COMPONENT=all, destroys in reverse dependency order."
+    preconditions: *reference-wiring
     cmds:
       - |
         if [ "{{.COMPONENT}}" = "all" ]; then

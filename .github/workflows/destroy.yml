@@ -173,7 +173,8 @@ jobs:
       # workload account. So the account input must be workload-<environment>, and
       # the component input must be a single directory name (or all) with a leaf
       # under it, so no ../ path reaches another account's leaf. The other
-      # accounts' leaves run locally, like the management account's org leaves.
+      # accounts' leaves run locally, and the management account's org leaves
+      # from the owner's private management repository.
       #
       # Dispatch inputs reach the shell through env, not ${{ }} in the script.
       - name: Require DEPLOY_ROLE_ARN, DEPLOY_ACCOUNT_ID and a matching leaf
