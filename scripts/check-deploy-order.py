@@ -56,7 +56,8 @@ GUIDE_DOC = "docs/first-deploy-aws.md"
 ORDER_HEADING = "### Per Environment"
 
 # Components with workload leaves that the per-environment order leaves out, each with
-# the reason. docs/operations.md says the same beside the list.
+# the reason. docs/operations.md gives the same reasons in the list that follows the
+# order, and explains github-oidc and fleet-hub at length further down.
 EXEMPT: dict[str, str] = {
     "github-oidc": "applied once per account, locally, with the account's own admin "
                    "credentials, from its one development leaf",
@@ -66,7 +67,7 @@ EXEMPT: dict[str, str] = {
                  "time against the cluster that environment runs",
 }
 
-# The tree lists 20 components, has 65 workload leaves, and the guide applies 9.
+# The tree lists 20 components, has 65 workload leaves, and the guide applies 13.
 # Fewer than these floors means the scan, not the tree, changed.
 MIN_STEPS = 15
 MIN_LEAVES = 45

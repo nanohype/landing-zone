@@ -535,10 +535,13 @@ resource "aws_ssm_parameter" "amp_workspace_id" {
 # Two halves, and both are needed:
 #
 #   - Terraform seeds the first token here, so day 0 is green with no manual
-#     step. It also re-seeds on any apply, which is what recovers a cluster that
-#     sat dead longer than the token's life.
+#     step. It seeds once: the version's ignore_changes below keeps every later
+#     apply from writing the bootstrap token back over the rotator's.
 #   - The grafana-token-rotator CronJob in the gitops catalog replaces it weekly
-#     thereafter, using the Pod Identity granted below.
+#     thereafter, using the Pod Identity granted below. It mints from the
+#     workspace and service account the secret names, not from the old token,
+#     so its next run is also what recovers a cluster that sat stopped longer
+#     than the token's life.
 #
 # The secret carries its own config (workspaceId, serviceAccountId, region)
 # alongside the token. That is what lets the rotator run with no ApplicationSet

@@ -100,6 +100,16 @@ component its leaves depend on in any workload environment, and its entry names 
 components, or says it is standalone. It holds the first-deploy guide's sequence to the same
 dependencies, so a new dependency, or a reorder that breaks one, fails CI.
 
+Three components with workload leaves stay out of the list, for the reasons the script's
+`EXEMPT` table carries:
+
+- `github-oidc` is applied once per account, locally, with the account's own admin credentials,
+  from its one `development` leaf (below).
+- `ecr-public-pull` is applied after `github-oidc`, whose roles it reads, from its one
+  `development` leaf.
+- `fleet-hub` stands in for the hub account: it is applied in one workload account at a time,
+  against the cluster that environment runs (below).
+
 Amazon Managed Grafana authenticates through IAM Identity Center (`managed-monitoring`'s `amg_authentication_providers` defaults to `["AWS_SSO"]`), so Identity Center must be enabled for the organization before an environment's `managed-monitoring` applies. `cluster-bootstrap` waits on `managed-monitoring` in every workload environment and on the hub. Without Identity Center the Grafana workspace fails to create, `cluster-bootstrap` cannot apply (`run --all` skips it), and the cluster gets neither Cilium nor ArgoCD.
 
 Every component in that list has a live root in **all three** workload environments, so the
