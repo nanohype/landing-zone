@@ -139,9 +139,13 @@ operator most often sets:
 
 ## Observability tier (floor | full)
 
-Every cluster runs one of two observability substrates, set per leaf via
-`observability_tier` and published as the `observability/tier` label on the ArgoCD cluster
-registration Secret.
+Every cluster runs one of two observability substrates, set per environment as
+`observability_tier` in its `env.hcl` and published as the `observability/tier` label on the
+ArgoCD cluster registration Secret. Envcommon passes the one value to both `cluster-bootstrap`
+and `observability`, so the substrate a cluster runs and the alarms it gets cannot disagree:
+on `floor`, `observability` pages on Falco detections that no Grafana rule evaluates. An
+environment whose `env.hcl` sets none passes nothing, and both components take `floor`. The
+hub's `cluster-bootstrap` leaf pins its own.
 
 | | `floor` | `full` |
 |---|---|---|

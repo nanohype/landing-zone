@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""No workflow plans or applies the management account's leaves.
+"""No workflow names the management account or an org environment.
 
 WHY THIS EXISTS
 
@@ -13,20 +13,26 @@ so: a workflow change that would reach it fails here, before it can run.
 
 WHAT IT CHECKS
 
-Every workflow under .github/workflows/:
+Every string a workflow under .github/workflows/ carries (a run script, a
+`with:` or `env:` value, a matrix entry, a dispatch input's option), as YAML
+parses it, so a YAML comment is not one. No such string may:
 
-  - names neither the management tree (live/aws/management) nor an org
-    environment directory (<region>/org/) in any string it carries: a run
-    script, a `with:` or `env:` value, a matrix entry. YAML comments are not
-    strings, so a comment about the tree is not a finding.
-  - offers neither `management` nor `org` as a workflow_dispatch input option,
-    and lists neither as a matrix value, since either becomes a path segment of
-    the leaf a job runs in.
+  - be exactly `management` or `org`, as an account or environment value would;
+  - name the management tree (live/aws/management), or a /management or /org
+    path segment, after any region expression (us-east-1, ${REGION},
+    ${{ inputs.region }}, *);
+  - compare a value to `org` or `management` with = or == (a jq or shell filter
+    such as drift.yml's `.env == "org"`, or an assignment such as
+    ENVIRONMENT=org). != is an exclusion and passes.
+  - select `org` or `management` positively, as a quoted list element
+    (IN("staging", "org"), any(. == "x"; "org")) or a regex alternative
+    (test("staging|org")).
 
-A workflow whose leaves come from a glob or an input is held by the input's
-options and the job's own account check (deploy.yml and destroy.yml accept only
-workload-<environment>); this gate reads what a workflow names, not what a glob
-would match.
+What it does not catch: a glob or an expression that would reach those trees
+without naming them, such as a discovery over live/aws/*/*/* with no
+environment filter. deploy.yml and destroy.yml refuse any account but
+workload-<environment> in their own steps, and drift.yml plans the environments
+its filter names.
 
 ANTI-VACUITY
 
@@ -53,10 +59,15 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ".github/workflows"
-PATHS = (
+RULES = (
     (re.compile(r"live/aws/management(?![\w-])"), "names the management account's tree"),
-    (re.compile(r"(?<![\w-])us-[a-z]+-\d/org(?![\w-])|/\*/org/|(?<![\w-])\$\{?REGION\}?/org(?![\w-])"),
-     "names an org environment directory"),
+    (re.compile(r"/(?:management|org)(?=[/\"'\s;)}]|$)"), "names a management or org path segment"),
+    (re.compile(r"""(?<![!<>=])==?\s*["']?(?:org|management)["']?(?![\w-])"""),
+     "compares a value to org or management, as a leaf filter or an assignment would"),
+    (re.compile(r"""(?<!!=)(?<!!= )(?<![=\w-])["'](?:org|management)["'](?=\s*[,)\]])"""),
+     "selects org or management from a list, as IN(...) or any(...) would"),
+    (re.compile(r"""(?<=[|(])(?:org|management)(?=[|)"'])|(?<=["'(])(?:org|management)(?=\|)"""),
+     "selects org or management in a regex alternation, as test(...) would"),
 )
 REFUSED_VALUES = {"management": "the management account", "org": "the org environment"}
 
@@ -82,15 +93,6 @@ def dispatch_options(doc: dict[Any, Any]) -> Iterator[tuple[str, list[Any]]]:
             yield name, spec["options"]
 
 
-def matrix_values(doc: dict[Any, Any]) -> Iterator[tuple[str, Any]]:
-    for job, spec in (doc.get("jobs") or {}).items():
-        matrix = ((spec or {}).get("strategy") or {}).get("matrix")
-        if isinstance(matrix, dict):
-            for key, values in matrix.items():
-                for value in values if isinstance(values, list) else [values]:
-                    yield f"jobs.{job}.strategy.matrix.{key}", value
-
-
 def check(root: Path = ROOT) -> int:
     files = sorted([*(root / WORKFLOWS).glob("*.yml"), *(root / WORKFLOWS).glob("*.yaml")])
     if not files:
@@ -103,18 +105,15 @@ def check(root: Path = ROOT) -> int:
         rel = path.relative_to(root).as_posix()
         doc = yaml.safe_load(path.read_text()) or {}
         for where, text in strings(doc, ""):
-            for pattern, what in PATHS:
+            at = where.lstrip(".")
+            if text.strip() in REFUSED_VALUES:
+                findings.append(f"{rel}: {at} is {text.strip()!r}, {REFUSED_VALUES[text.strip()]}.")
+                continue
+            for pattern, what in RULES:
                 found = pattern.search(text)
                 if found:
-                    findings.append(f"{rel}: {where.lstrip('.')} {what}: {found.group(0)!r}.")
-        for name, options in dispatch_options(doc):
-            options_seen += 1
-            for value in options:
-                if str(value) in REFUSED_VALUES:
-                    findings.append(f"{rel}: the {name} input offers {value!r}, {REFUSED_VALUES[str(value)]}.")
-        for where, value in matrix_values(doc):
-            if str(value) in REFUSED_VALUES:
-                findings.append(f"{rel}: {where} lists {value!r}, {REFUSED_VALUES[str(value)]}.")
+                    findings.append(f"{rel}: {at} {what}: {found.group(0)!r}.")
+        options_seen += sum(1 for _ in dispatch_options(doc))
     if options_seen == 0:
         print("✗ read no workflow_dispatch input with options; refusing to report a pass over a scan "
               "that may have stopped seeing deploy.yml's environment choice.")
@@ -146,6 +145,7 @@ jobs:
       # The management account's leaves (live/aws/management) are applied by hand.
       - run: cd "live/aws/${ACCOUNT}/${REGION}/${TARGET_ENV}/${COMPONENT}" && terragrunt plan
       - run: echo "gh secret delete NAME --org <org>; management stays local"
+      - run: jq '.[] | select(.env != "org")' leaves.json
 """
 
 CASES: list[tuple[str, dict[str, str], int, str]] = [
@@ -155,14 +155,28 @@ CASES: list[tuple[str, dict[str, str], int, str]] = [
      "names the management account's tree"),
     ("a run script on an org environment directory fails",
      {"deploy.yml": DEPLOY.replace("${REGION}/${TARGET_ENV}", "us-east-1/org")}, 1,
-     "names an org environment directory"),
+     "names a management or org path segment"),
     ("an org environment option fails",
      {"deploy.yml": DEPLOY.replace("production]", "production, org]")}, 1,
-     "the environment input offers 'org'"),
+     "is 'org', the org environment"),
+    ("drift's filter widened to org fails",
+     {"deploy.yml": DEPLOY.replace('.env != "org"', '.env == "org"')}, 1, "compares a value to org"),
+    ("a quoted org in an IN list fails",
+     {"deploy.yml": DEPLOY.replace('.env != "org"', '.env | IN("production", "staging", "org")')}, 1,
+     "selects org or management from a list"),
+    ("org in a regex alternation fails",
+     {"deploy.yml": DEPLOY.replace('select(.env != "org")', 'select(.env | test("^(staging|production|org)$"))')}, 1,
+     "selects org or management in a regex alternation"),
+    ("an env value of management fails",
+     {"deploy.yml": DEPLOY.replace("jobs:\n  plan:\n", "jobs:\n  plan:\n    env:\n      ACCOUNT: management\n")}, 1,
+     "is 'management', the management account"),
+    ("an org path after an inputs expression fails",
+     {"deploy.yml": DEPLOY.replace("${REGION}/${TARGET_ENV}", "${{ inputs.region }}/org")}, 1,
+     "names a management or org path segment"),
     ("a management matrix value fails",
      {"deploy.yml": DEPLOY, "drift.yml": "on: push\njobs:\n  plan:\n    strategy:\n      matrix:\n"
       "        account: [workload-staging, management]\n    steps:\n      - run: 'true'\n"}, 1,
-     "lists 'management', the management account"),
+     "is 'management', the management account"),
     ("no workflow refuses", {}, 1, "read no workflow"),
     ("no dispatch options refuses", {"ci.yml": "on: push\njobs: {}\n"}, 1, "read no workflow_dispatch input"),
 ]

@@ -61,8 +61,9 @@ resource "aws_bedrock_guardrail" "this" {
   # Personal information found in a prompt or in a response, each handled on its
   # own: ANONYMIZE replaces it with its type's tag, BLOCK refuses the call with the
   # blocked messaging, and NONE lets it through and records it in the trace. The
-  # API requires action beside the two, and it takes the stronger of them, so a
-  # reader of action alone never sees a weaker filter than either direction runs.
+  # API requires action beside the two, and this component sets it to the
+  # stronger of them, so a reader of action alone never sees a weaker filter than
+  # either direction runs.
   #
   # The provider holds the entities as an ordered list and compares them in order,
   # and Bedrock returns them in the order they were sent: the provider's own

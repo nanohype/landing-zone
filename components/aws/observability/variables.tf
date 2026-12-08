@@ -24,6 +24,17 @@ variable "cluster_name" {
   type        = string
 }
 
+variable "observability_tier" {
+  description = "The cluster's observability tier, the value cluster-bootstrap publishes: floor (CloudWatch only) or full (that plus the in-cluster stack, Amazon Managed Prometheus and Grafana). On floor, where no Grafana rule is evaluated, this component pages on a Falco detection at Critical or above; on full a Grafana rule pages on it, and a second alarm would page twice. Envcommon passes the environment's value from env.hcl, the one cluster-bootstrap reads."
+  type        = string
+  default     = "floor"
+
+  validation {
+    condition     = contains(["floor", "full"], var.observability_tier)
+    error_message = "observability_tier must be floor or full."
+  }
+}
+
 variable "observability_mode" {
   description = <<-EOT
     create — this component owns its alert delivery: it builds its own severity SNS topics,

@@ -25,7 +25,15 @@ dependency "network" {
   mock_outputs_merge_strategy_with_state  = "shallow"
 }
 
-inputs = {
+locals {
+  # The cluster's observability tier, set once per environment in env.hcl, so
+  # cluster-bootstrap and observability read the same value. An environment that
+  # sets none passes nothing, and each component takes its default, floor.
+  env  = read_terragrunt_config(find_in_parent_folders("env.hcl"))
+  tier = try({ observability_tier = local.env.locals.observability_tier }, {})
+}
+
+inputs = merge({
   cluster_name                       = dependency.cluster.outputs.cluster_name
   cluster_endpoint                   = dependency.cluster.outputs.cluster_endpoint
   cluster_certificate_authority_data = dependency.cluster.outputs.cluster_certificate_authority_data
@@ -42,4 +50,4 @@ inputs = {
   network_mode       = dependency.network.outputs.network_mode
   private_subnet_ids = dependency.network.outputs.private_subnet_ids
   public_subnet_ids  = dependency.network.outputs.public_subnet_ids
-}
+}, local.tier)
