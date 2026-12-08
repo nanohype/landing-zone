@@ -364,6 +364,31 @@ resource "aws_iam_policy" "hub_boundary" {
         Resource = "*"
       },
       {
+        # cluster-bootstrap's Envoy AI Gateway seeds
+        # (components/aws/cluster-bootstrap/ai-gateway.tf), which a bootstrap
+        # Workspace creates under this boundary. Scoped to those secrets, unlike
+        # the ceiling above, so no role this boundary caps can create, change or
+        # delete any other secret. GetSecretValue is absent: each seed is written
+        # through secret_string_wo and never read back. The provider calls these
+        # over a seed's life, UpdateSecret and UntagResource when its description
+        # or default tags change. scripts/check-fleet-ceiling-parity.py holds this
+        # statement equal to the fleet-vend boundary's one.
+        Sid    = "AIGatewaySeedsCeiling"
+        Effect = "Allow"
+        Action = [
+          "secretsmanager:CreateSecret",
+          "secretsmanager:DescribeSecret",
+          "secretsmanager:GetResourcePolicy",
+          "secretsmanager:UpdateSecret",
+          "secretsmanager:DeleteSecret",
+          "secretsmanager:PutSecretValue",
+          "secretsmanager:ListSecretVersionIds",
+          "secretsmanager:TagResource",
+          "secretsmanager:UntagResource",
+        ]
+        Resource = "arn:${local.partition}:secretsmanager:${var.region}:${local.account_id}:secret:*-ai-gateway-*-seed-*"
+      },
+      {
         # Ceiling-level twin of the identity policy's WithBoundary gates, so the
         # guarantee survives identity-policy tampering: any role write performed
         # under this boundary must target a role carrying an approved boundary —
@@ -490,6 +515,27 @@ resource "aws_iam_role_policy" "hub" {
           "tag:GetResources",
         ]
         Resource = "*"
+      },
+      {
+        # cluster-bootstrap's Envoy AI Gateway seeds, which a bootstrap Workspace
+        # creates as this role: their whole lifecycle, and only theirs. No
+        # GetSecretValue: each is written through secret_string_wo, and the
+        # provider reads a version's existence, never its value. The ceiling's
+        # AIGatewaySeedsCeiling admits exactly these.
+        Sid    = "AIGatewaySeeds"
+        Effect = "Allow"
+        Action = [
+          "secretsmanager:CreateSecret",
+          "secretsmanager:DescribeSecret",
+          "secretsmanager:GetResourcePolicy",
+          "secretsmanager:UpdateSecret",
+          "secretsmanager:DeleteSecret",
+          "secretsmanager:PutSecretValue",
+          "secretsmanager:ListSecretVersionIds",
+          "secretsmanager:TagResource",
+          "secretsmanager:UntagResource",
+        ]
+        Resource = "arn:${local.partition}:secretsmanager:${var.region}:${local.account_id}:secret:*-ai-gateway-*-seed-*"
       },
       {
         # Cross-account vend: assume a fleet-vend role in any workload account.

@@ -21,6 +21,20 @@ resource "helm_release" "cilium" {
     enableIPv4Masquerade       = false
     hubble = {
       enabled = true
+      # cronJob, not the chart's default helm. With helm, the chart generates
+      # the Hubble CA and the server and relay certificates while it renders,
+      # so every render differs. With cronJob it renders none of them: certgen
+      # issues them in the cluster at install, and reissues them on the chart's
+      # schedule, every fourth month. eks-gitops' addons-networking, which owns
+      # Cilium from the first ArgoCD sync, issues them the same way, so that
+      # sync leaves them where they are. On the hub, where nothing reconciles
+      # Cilium after this install-once release, it is also what renews
+      # certificates the chart issues for 365 days.
+      tls = {
+        auto = {
+          method = "cronJob"
+        }
+      }
       relay = {
         enabled = true
       }

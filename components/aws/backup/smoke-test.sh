@@ -55,4 +55,22 @@ aws sns get-topic-attributes --topic-arn "$NOTIFICATION_TOPIC" --query 'Attribut
 }
 echo "  SNS notification topic exists"
 
+# --- Vault notifications ---
+# A vault accepts a notification topic whose policy does not admit AWS Backup,
+# and then delivers nothing, so read both halves back.
+echo "Checking vault notifications..."
+VAULT_EVENTS=$(aws backup get-backup-vault-notifications --backup-vault-name "$VAULT_NAME" --query 'BackupVaultEvents' --output json 2>/dev/null || echo "[]")
+for EVENT in BACKUP_JOB_FAILED BACKUP_JOB_EXPIRED COPY_JOB_FAILED RESTORE_JOB_FAILED; do
+  if ! jq -e --arg e "$EVENT" 'any(.[]; . == $e)' <<<"$VAULT_EVENTS" >/dev/null; then
+    echo "FAIL: vault '${VAULT_NAME}' does not report ${EVENT}"
+    exit 1
+  fi
+done
+TOPIC_POLICY=$(aws sns get-topic-attributes --topic-arn "$NOTIFICATION_TOPIC" --query 'Attributes.Policy' --output text)
+if ! jq -e 'any(.Statement[]; .Effect == "Allow" and .Principal.Service == "backup.amazonaws.com")' <<<"$TOPIC_POLICY" >/dev/null; then
+  echo "FAIL: the notification topic's policy does not admit AWS Backup"
+  exit 1
+fi
+echo "  Vault reports its failures to a topic AWS Backup may publish to"
+
 echo "PASS: all backup checks passed"

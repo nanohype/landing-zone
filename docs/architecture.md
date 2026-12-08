@@ -174,7 +174,7 @@ the shared-hub blast-radius discussion.
 | Component | What it provisions |
 |-----------|--------------------|
 | **cluster** | EKS control plane, Karpenter, system node group, access entries |
-| **cluster-bootstrap** | Helm-based Cilium CNI + ArgoCD bootstrap |
+| **cluster-bootstrap** | Helm-based Cilium CNI + ArgoCD bootstrap, and on an agent-platform cluster the Envoy AI Gateway's two encryption seeds in Secrets Manager |
 | **cluster-addons** | Pod Identity roles for Velero, OpenCost, KEDA, Argo Events/Workflows |
 
 `cluster-bootstrap` is the GitOps boundary -- after bootstrap, ArgoCD manages in-cluster workloads from `eks-gitops`.

@@ -124,7 +124,7 @@ variable "notification_emails" {
 }
 
 variable "alert_email_parameter" {
-  description = "Name of an SSM String parameter in this account holding the alert email address. Set, the backup notifications topic, which carries failed backup, copy and restore-test jobs, subscribes it, beside any literal addresses. The address stays out of this public repository: the owner writes it once per account (docs/operations.md, Alert recipients), and a plan fails while it is missing. AWS emails a confirmation link that the address must follow before it receives anything. Empty adds no recipient."
+  description = "Name of an SSM String parameter in this account holding the alert email address. Set, the backup notifications topic, which carries failed backup, copy and restore jobs, subscribes it, beside any literal addresses. The address stays out of this public repository: the owner writes it once per account (docs/operations.md, Alert recipients), and a plan fails while it is missing. AWS emails a confirmation link that the address must follow before it receives anything. Empty adds no recipient."
   type        = string
   default     = ""
 

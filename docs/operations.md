@@ -100,6 +100,16 @@ component its leaves depend on in any workload environment, and its entry names 
 components, or says it is standalone. It holds the first-deploy guide's sequence to the same
 dependencies, so a new dependency, or a reorder that breaks one, fails CI.
 
+Three components with workload leaves stay out of the list, for the reasons the script's
+`EXEMPT` table carries:
+
+- `github-oidc` is applied once per account, locally, with the account's own admin credentials,
+  from its one `development` leaf (below).
+- `ecr-public-pull` is applied after `github-oidc`, whose roles it reads, from its one
+  `development` leaf.
+- `fleet-hub` stands in for the hub account: it is applied in one workload account at a time,
+  against the cluster that environment runs (below).
+
 Amazon Managed Grafana authenticates through IAM Identity Center (`managed-monitoring`'s `amg_authentication_providers` defaults to `["AWS_SSO"]`), so Identity Center must be enabled for the organization before an environment's `managed-monitoring` applies. `cluster-bootstrap` waits on `managed-monitoring` in every workload environment and on the hub. Without Identity Center the Grafana workspace fails to create, `cluster-bootstrap` cannot apply (`run --all` skips it), and the cluster gets neither Cilium nor ArgoCD.
 
 Every component in that list has a live root in **all three** workload environments, so the
@@ -487,7 +497,7 @@ Who an alert reaches is an estate value, and this repository is public, so no re
 | Parameter | Holds | Named by | Accounts that name it |
 |---|---|---|---|
 | `/eks-agent-platform/<env>/alerts/pager_url` | The paging service's HTTPS integration URL | `paging_endpoint_parameter` on `observability` (its critical and warning topics), `shared-observability` (the central topics an adopt-mode cluster publishes to), `break-glass` (assuming the role) and `org-security` (high-severity GuardDuty and critical Security Hub findings) | `workload-production`, `workload-staging`, `shared-services`, `management` |
-| `/eks-agent-platform/<env>/alerts/email` | One email address | `alert_email_parameter` on `cost` and `org-cost` (every budget threshold, the anomaly subscription and, in `cost`, the cost-alerts topic), `backup` (failed backup, copy and restore-test jobs), `service-quotas` (quotas near their limit), `break-glass` and `org-security` | `workload-production`, `workload-staging`, `workload-development`, `management` |
+| `/eks-agent-platform/<env>/alerts/email` | One email address | `alert_email_parameter` on `cost` and `org-cost` (every budget threshold, the anomaly subscription and, in `cost`, the cost-alerts topic), `backup` (failed backup, copy and restore jobs), `service-quotas` (quotas near their limit), `break-glass` and `org-security` | `workload-production`, `workload-staging`, `workload-development`, `management` |
 
 `<env>` is the leaf's environment: `production`, `staging`, `development`, `shared` or `org`. Development names no pager: its cluster alarms are off, managed-monitoring routes Alertmanager to the topics only in staging and production, and its break-glass alert emails rather than pages. Every component reads and subscribes the parameters through one module, `modules/aws/alert-recipients`, which holds the checks below.
 

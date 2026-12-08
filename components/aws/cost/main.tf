@@ -167,6 +167,30 @@ resource "aws_sns_topic" "cost_alerts" {
   tags = local.tags
 }
 
+# Cost Anomaly Detection publishes only to a topic whose access policy names
+# costalerts.amazonaws.com, and a topic's default policy does not. Scoped to
+# this account, as AWS documents for that principal and as the key policy
+# above is.
+resource "aws_sns_topic_policy" "cost_alerts" {
+  arn = aws_sns_topic.cost_alerts.arn
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AllowCostAnomalyPublish"
+        Effect    = "Allow"
+        Principal = { Service = "costalerts.amazonaws.com" }
+        Action    = "SNS:Publish"
+        Resource  = aws_sns_topic.cost_alerts.arn
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = local.account_id }
+        }
+      },
+    ]
+  })
+}
+
 resource "aws_sns_topic_subscription" "cost_alert_email" {
   for_each = toset(var.budget_alert_emails)
 

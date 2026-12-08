@@ -160,12 +160,14 @@ task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=c
 task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=observability
 task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=managed-monitoring
 DNS_DOMAIN=<the environment's domain> task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=dns
+task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=bedrock-guardrail
+task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=agent-iam
 task apply ACCOUNT=workload-<env> REGION=us-east-1 ENVIRONMENT=<env> COMPONENT=cluster-bootstrap  # ~5-10 min
 ```
 
 Replace `<env>` with `development`/`staging`/`production` and account accordingly.
 
-`cluster-bootstrap` reads `cluster-addons`, `dns` and `managed-monitoring`, so all three apply before it, and in staging and production `managed-monitoring` reads `observability`. In staging and production, write the account's alert parameters before `observability` plans ([Alert recipients](operations.md#alert-recipients)). `dns` takes the domain from the shell, not the leaf, and its first apply waits on the wildcard certificate until the zone is delegated ([Domains](operations.md#domains)). The rest of an environment follows the [deployment order](operations.md#deployment-order), and `scripts/check-deploy-order.py` holds this sequence to the same dependencies.
+`cluster-bootstrap` reads `cluster-addons`, `dns` and `managed-monitoring`, so all three apply before it, and in staging and production `managed-monitoring` reads `observability`. `agent-iam` reads `cluster`, `secrets` and `bedrock-guardrail`. It applies before `cluster-bootstrap` because it creates `<cluster_name>-agent-platform-operator`, the role `cluster-bootstrap` names on the cluster for the agent-platform operator that ArgoCD then installs. In staging and production, write the account's alert parameters before `observability` plans ([Alert recipients](operations.md#alert-recipients)). `dns` takes the domain from the shell, not the leaf, and its first apply waits on the wildcard certificate until the zone is delegated ([Domains](operations.md#domains)). The rest of an environment follows the [deployment order](operations.md#deployment-order), and `scripts/check-deploy-order.py` holds this sequence to the same dependencies.
 
 Amazon Managed Grafana authenticates through IAM Identity Center (`managed-monitoring`'s `amg_authentication_providers` defaults to `["AWS_SSO"]`), so Identity Center must be enabled for the organization, as in step 1 above, before an environment's `managed-monitoring` applies. `cluster-bootstrap` waits on `managed-monitoring` in every workload environment and on the hub. Without Identity Center the Grafana workspace fails to create, `cluster-bootstrap` cannot apply (`run --all` skips it), and the cluster gets neither Cilium nor ArgoCD.
 
@@ -207,7 +209,7 @@ Edit each `eks-gitops/addons/*/values-<env>.yaml`, replace the placeholder accou
 
 So once `managed-monitoring` is applied and External Secrets plus the `aws-secrets-manager` ClusterSecretStore are healthy, the endpoints flow automatically — there is nothing to substitute by hand, in any environment including the hub.
 
-The Grafana token needs no hand either. `managed-monitoring` creates the workspace's service account and seeds its token in `<cluster_name>-grafana-token`, the secret the catalog's ExternalSecret reads, and re-seeds it on any apply. The catalog's grafana-token-rotator CronJob replaces it weekly, inside AMG's 30-day token limit.
+The Grafana token needs no hand either. `managed-monitoring` creates the workspace's service account and seeds its first token in `<cluster_name>-grafana-token`, the secret the catalog's ExternalSecret reads. From then on the catalog's grafana-token-rotator CronJob owns the value and replaces it weekly, inside AMG's 30-day token limit, and a later apply leaves it alone. The rotator mints each token from the workspace and service account the secret names, not from the old token, so a cluster that sat stopped past the token's 30 days gets a working one on the rotator's next run.
 
 **Smoke test** (after the agent rolls out): query `count(kube_customresource_status_phase)` in the AMG explore view and confirm it's non-zero, or check the grafana-agent pod logs for successful `prometheus.remote_write` to AMP (no 4xx/SigV4 errors).
 
@@ -237,8 +239,8 @@ from `spec.identity.capabilities`. The stores themselves are provisioned by the
 generic `tenant-substrate` component from that same declaration. Bring a tenant
 up in this order:
 
-1. `agent-iam` (tenant boundary, baseline, operator role) — part of the core
-   Deploy sequence above.
+1. `agent-iam` (tenant boundary, baseline, operator role), applied after
+   `bedrock-guardrail` in the core Deploy sequence above.
 2. `task apply … COMPONENT=tenant-substrate` — provisions the tenant's declared
    datastores (its `var.tenants` map is rendered from the Platform CRs).
 3. Apply the app's `Platform` CR. The operator mints the tenant role, generates
