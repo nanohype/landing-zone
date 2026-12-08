@@ -75,15 +75,30 @@ variable "team" {
 }
 
 variable "enable_tenant_anomaly_detection" {
-  description = "Enable per-tenant cost anomaly detection"
+  description = "Watch each tenant's spend for anomalies: one Cost Anomaly Detection monitor per PlatformId in tenant_platform_ids, alerting the cost-alerts topic as soon as a tenant's anomaly reaches tenant_anomaly_threshold. PlatformId must be an active cost allocation tag (org-cost's cost_allocation_tag_keys), or the monitors see no spend."
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.enable_tenant_anomaly_detection || length(var.tenant_platform_ids) > 0
+    error_message = "enable_tenant_anomaly_detection watches the tenants tenant_platform_ids names: list at least one."
+  }
+
+  validation {
+    condition     = !var.enable_tenant_anomaly_detection || length(var.budget_alert_emails) > 0 || var.alert_email_parameter != ""
+    error_message = "Tenant anomaly alerts reach the cost-alerts topic, which needs a recipient: name the account's alert email parameter in alert_email_parameter (docs/operations.md, Alert recipients), or list budget_alert_emails."
+  }
 }
 
-variable "tenant_names" {
-  description = "Set of tenant names for per-tenant anomaly monitoring"
+variable "tenant_platform_ids" {
+  description = "The PlatformId of each tenant whose spend gets its own anomaly monitor: <cluster_name>-<platform>, the value tenant-substrate tags every one of that tenant's datastores with, and the operator's budgets query. Read only while enable_tenant_anomaly_detection is on."
   type        = set(string)
   default     = []
+
+  validation {
+    condition     = alltrue([for id in var.tenant_platform_ids : can(regex("^[a-z0-9][a-z0-9-]*[a-z0-9]$", id))])
+    error_message = "Each of tenant_platform_ids must be a PlatformId, <cluster_name>-<platform>: lower-case letters, digits and hyphens."
+  }
 }
 
 variable "tenant_anomaly_threshold" {

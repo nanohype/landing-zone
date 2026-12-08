@@ -4,6 +4,6 @@ terraform {
 
 inputs = {
   enable_tenant_anomaly_detection = false
-  tenant_names                    = []
+  tenant_platform_ids             = []
   team                            = "finops"
 }
