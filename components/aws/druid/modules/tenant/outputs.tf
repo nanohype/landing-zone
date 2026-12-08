@@ -81,6 +81,6 @@ output "aurora_instances" {
 }
 
 output "aurora_promotion_tiers" {
-  description = "The promotion tier each of the metadata store's Aurora instances is created in, keyed as aurora_instances is."
-  value       = { for key, instance in local.aurora_instance_settings : key => instance.promotion_tier }
+  description = "The promotion tier each of the metadata store's Aurora instances is created in, as rds-aurora plans the instance, keyed as aurora_instances is."
+  value       = { for key, instance in module.aurora.cluster_instances : key => instance.promotion_tier }
 }
