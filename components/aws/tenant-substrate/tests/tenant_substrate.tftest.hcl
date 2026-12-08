@@ -457,8 +457,10 @@ run "relational_publishes_its_master_secret_arn_and_no_other_kind_does" {
   override_module {
     target = module.tenant.module.relational
     outputs = {
-      cluster_arn      = "arn:aws:rds:us-east-1:123456789012:cluster:development-alpha-main"
-      cluster_endpoint = "development-alpha-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
+      # The module is overridden, so it plans no instances.
+      cluster_instances = {}
+      cluster_arn       = "arn:aws:rds:us-east-1:123456789012:cluster:development-alpha-main"
+      cluster_endpoint  = "development-alpha-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
       cluster_master_user_secret = [{
         secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!cluster-4f9c2b1a-Ab3xYz"
       }]
@@ -506,8 +508,10 @@ run "every_tenant_gets_its_own_key_published_for_the_operator" {
   override_module {
     target = module.tenant.module.relational
     outputs = {
-      cluster_arn      = "arn:aws:rds:us-east-1:123456789012:cluster:development-alpha-main"
-      cluster_endpoint = "development-alpha-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
+      # The module is overridden, so it plans no instances.
+      cluster_instances = {}
+      cluster_arn       = "arn:aws:rds:us-east-1:123456789012:cluster:development-alpha-main"
+      cluster_endpoint  = "development-alpha-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
       cluster_master_user_secret = [{
         secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!cluster-4f9c2b1a-Ab3xYz"
       }]
@@ -788,8 +792,10 @@ run "the_rendered_development_map_is_accepted_and_provisions_every_declared_stor
   override_module {
     target = module.tenant.module.relational
     outputs = {
-      cluster_arn      = "arn:aws:rds:us-east-1:123456789012:cluster:development-rendered-main"
-      cluster_endpoint = "development-rendered-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
+      # The module is overridden, so it plans no instances.
+      cluster_instances = {}
+      cluster_arn       = "arn:aws:rds:us-east-1:123456789012:cluster:development-rendered-main"
+      cluster_endpoint  = "development-rendered-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
       cluster_master_user_secret = [{
         secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!cluster-4f9c2b1a-Ab3xYz"
       }]
@@ -935,8 +941,10 @@ run "accepts_auto_pause_floor" {
   override_module {
     target = module.tenant.module.relational
     outputs = {
-      cluster_arn      = "arn:aws:rds:us-east-1:123456789012:cluster:development-t1-db"
-      cluster_endpoint = "development-t1-db.cluster-cxyz.us-east-1.rds.amazonaws.com"
+      # The module is overridden, so it plans no instances.
+      cluster_instances = {}
+      cluster_arn       = "arn:aws:rds:us-east-1:123456789012:cluster:development-t1-db"
+      cluster_endpoint  = "development-t1-db.cluster-cxyz.us-east-1.rds.amazonaws.com"
       cluster_master_user_secret = [{
         secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!cluster-4f9c2b1a-Ab3xYz"
       }]
@@ -963,8 +971,10 @@ run "accepts_full_acu_range" {
   override_module {
     target = module.tenant.module.relational
     outputs = {
-      cluster_arn      = "arn:aws:rds:us-east-1:123456789012:cluster:development-t1-db"
-      cluster_endpoint = "development-t1-db.cluster-cxyz.us-east-1.rds.amazonaws.com"
+      # The module is overridden, so it plans no instances.
+      cluster_instances = {}
+      cluster_arn       = "arn:aws:rds:us-east-1:123456789012:cluster:development-t1-db"
+      cluster_endpoint  = "development-t1-db.cluster-cxyz.us-east-1.rds.amazonaws.com"
       cluster_master_user_secret = [{
         secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!cluster-4f9c2b1a-Ab3xYz"
       }]
@@ -1133,8 +1143,10 @@ run "accepts_old_engine_with_nonzero_floor" {
   override_module {
     target = module.tenant.module.relational
     outputs = {
-      cluster_arn      = "arn:aws:rds:us-east-1:123456789012:cluster:development-t1-db"
-      cluster_endpoint = "development-t1-db.cluster-cxyz.us-east-1.rds.amazonaws.com"
+      # The module is overridden, so it plans no instances.
+      cluster_instances = {}
+      cluster_arn       = "arn:aws:rds:us-east-1:123456789012:cluster:development-t1-db"
+      cluster_endpoint  = "development-t1-db.cluster-cxyz.us-east-1.rds.amazonaws.com"
       cluster_master_user_secret = [{
         secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!cluster-4f9c2b1a-Ab3xYz"
       }]
@@ -1164,8 +1176,10 @@ run "accepts_auto_pause_on_double_digit_minor" {
   override_module {
     target = module.tenant.module.relational
     outputs = {
-      cluster_arn      = "arn:aws:rds:us-east-1:123456789012:cluster:development-t1-db"
-      cluster_endpoint = "development-t1-db.cluster-cxyz.us-east-1.rds.amazonaws.com"
+      # The module is overridden, so it plans no instances.
+      cluster_instances = {}
+      cluster_arn       = "arn:aws:rds:us-east-1:123456789012:cluster:development-t1-db"
+      cluster_endpoint  = "development-t1-db.cluster-cxyz.us-east-1.rds.amazonaws.com"
       cluster_master_user_secret = [{
         secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!cluster-4f9c2b1a-Ab3xYz"
       }]
@@ -1200,8 +1214,10 @@ run "a_relational_datastore_takes_the_environments_readers_unless_it_sets_its_ow
   override_module {
     target = module.tenant.module.relational
     outputs = {
-      cluster_arn      = "arn:aws:rds:us-east-1:123456789012:cluster:development-alpha-main"
-      cluster_endpoint = "development-alpha-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
+      # The module is overridden, so it plans no instances.
+      cluster_instances = {}
+      cluster_arn       = "arn:aws:rds:us-east-1:123456789012:cluster:development-alpha-main"
+      cluster_endpoint  = "development-alpha-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
       cluster_master_user_secret = [{
         secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!cluster-4f9c2b1a-Ab3xYz"
       }]
@@ -1240,13 +1256,41 @@ run "a_relational_datastore_takes_the_environments_readers_unless_it_sets_its_ow
     error_message = "A datastore's own reader count must hold over the environment's, got ${jsonencode(module.tenant["alpha"].relational_instances["reports"])}."
   }
 
+}
+
+# The promotion tier each instance is planned with, read from rds-aurora's own
+# instances rather than from the map handed to it, so a tier set anywhere on the
+# way in is the tier asserted. The run plans the tenant module alone: no module
+# override, which would plan no instances, and no root SSM parameter, which the
+# mocked provider's missing master_user_secret would leave without a value.
+run "every_relational_instance_is_planned_in_promotion_tier_zero" {
+  command = plan
+
+  module {
+    source = "./modules/tenant"
+  }
+
+  variables {
+    account_id         = "123456789012"
+    tenant_id          = "alpha"
+    private_subnets    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    availability_zones = ["us-east-1a", "us-east-1b"]
+    relational_readers = 1
+    backup_policy      = "standard"
+    datastores = [
+      { name = "main", kind = "relational" },
+      { name = "ledger", kind = "relational", relational = { readers = 0 } },
+      { name = "reports", kind = "relational", relational = { readers = 2 } },
+    ]
+  }
+
   assert {
-    condition = module.tenant["alpha"].relational_promotion_tiers == {
+    condition = output.relational_promotion_tiers == {
       main    = { one = 0, "reader-1" = 0 }
       ledger  = { one = 0 }
       reports = { one = 0, "reader-1" = 0, "reader-2" = 0 }
     }
-    error_message = "Every instance of every relational datastore must be created in promotion tier 0, got ${jsonencode(module.tenant["alpha"].relational_promotion_tiers)}."
+    error_message = "Every instance of every relational datastore must be planned in promotion tier 0, got ${jsonencode(output.relational_promotion_tiers)}."
   }
 }
 
@@ -1256,8 +1300,10 @@ run "a_relational_datastore_runs_one_instance_by_default" {
   override_module {
     target = module.tenant.module.relational
     outputs = {
-      cluster_arn      = "arn:aws:rds:us-east-1:123456789012:cluster:development-alpha-main"
-      cluster_endpoint = "development-alpha-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
+      # The module is overridden, so it plans no instances.
+      cluster_instances = {}
+      cluster_arn       = "arn:aws:rds:us-east-1:123456789012:cluster:development-alpha-main"
+      cluster_endpoint  = "development-alpha-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
       cluster_master_user_secret = [{
         secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!cluster-4f9c2b1a-Ab3xYz"
       }]
@@ -1289,8 +1335,10 @@ run "accepts_a_long_relational_name_with_no_readers" {
   override_module {
     target = module.tenant.module.relational
     outputs = {
-      cluster_arn      = "arn:aws:rds:us-east-1:123456789012:cluster:development-alpha-main"
-      cluster_endpoint = "development-alpha-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
+      # The module is overridden, so it plans no instances.
+      cluster_instances = {}
+      cluster_arn       = "arn:aws:rds:us-east-1:123456789012:cluster:development-alpha-main"
+      cluster_endpoint  = "development-alpha-main.cluster-cxyz.us-east-1.rds.amazonaws.com"
       cluster_master_user_secret = [{
         secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!cluster-4f9c2b1a-Ab3xYz"
       }]

@@ -68,9 +68,9 @@ output "relational_instances" {
 }
 
 output "relational_promotion_tiers" {
-  description = "The promotion tier each relational datastore's Aurora instances are created in, keyed as relational_instances is."
+  description = "The promotion tier each relational datastore's Aurora instances are created in, as rds-aurora plans each instance, keyed as relational_instances is."
   value = {
-    for name, instances in local.relational_instance_settings :
-    name => { for key, instance in instances : key => instance.promotion_tier }
+    for name, cluster in module.relational :
+    name => { for key, instance in cluster.cluster_instances : key => instance.promotion_tier }
   }
 }
