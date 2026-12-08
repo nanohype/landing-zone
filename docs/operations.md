@@ -515,7 +515,7 @@ The `observability` component creates each cluster's CloudWatch alarms (API serv
 
 A full-tier cluster pages on a Falco detection at Critical or above through a Grafana rule (eks-gitops). A floor-tier cluster evaluates no Grafana rules, so `observability` does it in CloudWatch wherever the environment's `observability_tier` is `floor`, from two signals the cluster's OpenTelemetry gateway writes.
 
-**The page: Falco's event records.** Falco writes each detection as one JSON record (`json_output`). The gateway writes it to `/aws/otel/<cluster>/logs`, the group that holds every pod's logs, through its CloudWatch Logs exporter with `raw_log` off. Each record is therefore the exporter's own JSON: Falco's event is an escaped string in `body`, and the pod's `k8s.*` attributes are in `resource`. A metric filter reads the container from `resource`, and matches the `body` string (which CloudWatch decodes first) against a `priority` of `Emergency`, `Alert` or `Critical`:
+**The page: Falco's event records.** Falco writes each detection as one JSON record (`json_output`). The gateway writes it to `/aws/otel/<cluster>/logs`, the group that holds every pod's logs, through its CloudWatch Logs exporter with `raw_log` off. Each record is therefore the exporter's own JSON: Falco's event is an escaped string in `body`, and the pod's `k8s.*` attributes are in `resource`. A metric filter reads the container from `resource`, and matches the decoded `body` string against a `priority` of `Emergency`, `Alert` or `Critical`:
 
 ```
 { $.resource.['k8s.container.name'] = "falco" && $.body = %\x22priority\x22:\x22Emergency\x22|\x22priority\x22:\x22Alert\x22|\x22priority\x22:\x22Critical\x22% }
@@ -523,7 +523,23 @@ A full-tier cluster pages on a Falco detection at Critical or above through a Gr
 
 - **Matching:** CloudWatch's filter regex has no grouping and accepts no literal quote, so `\x22` is a quote and `|` separates whole alternatives. The quote before `priority` keeps a key that only ends in `priority` out. `<cluster>-falco-critical-event` pages the critical topic at one match or more in a minute.
 - **Restarts:** one record is one detection, so restarts and replicas do not change the count.
-- **Verification:** CloudWatch documents bracket notation for a top-level key with dots, and the nested form here follows it. `aws logs test-metric-filter` with a sample record confirms the pattern without creating anything.
+- **Two assumptions:** AWS documents bracket notation only for a key at the root (`$.['cluster.name']`), and does not say whether a JSON string such as `body` is matched decoded or raw. The pattern assumes the nested form and a decoded `body`. A refused selector fails `observability`'s apply, but a `body` matched raw would never match, and the page would stay silent.
+- **The check, before a cluster's first floor-tier apply:** `components/aws/observability/tests/falco-metric-filter.json` is the input of a read-only call, from any account, that creates nothing. It holds the pattern above, which the component's test holds to the code, and three records exactly as the gateway writes them: Falco's Critical event, Falco's Warning whose output quotes `"priority":"Critical"`, and another container's record with `"priority":"Critical"`.
+
+  ```bash
+  aws logs test-metric-filter --region us-east-1 \
+    --cli-input-json file://components/aws/observability/tests/falco-metric-filter.json \
+    --query 'matches[].eventNumber' --output text
+  ```
+
+  Event numbers count from 0, so it prints `0`, the Critical event alone. If it prints anything else, or CloudWatch refuses the pattern, `falco.tf` takes the fallback before the cluster moves to floor.
+- **The fallback:** a regex over the whole record as stored, with no JSON selector:
+
+  ```
+  %\x5C?\x22priority\x5C?\x22:\x5C?\x22Emergency\x5C?\x22|\x5C?\x22priority\x5C?\x22:\x5C?\x22Alert\x5C?\x22|\x5C?\x22priority\x5C?\x22:\x5C?\x22Critical\x5C?\x22%
+  ```
+
+  `\x5C?` takes the backslash the escaped `body` puts before each quote, and the quote before `priority` still refuses the Warning's quoted priority, three backslashes deep there. The fallback reads no container, so another pod's record with a Critical `priority` pages too: as the fixture's `filterPattern`, the check prints `0 2`. The component's test holds both patterns' verdicts on the fixture.
 
 **The log group.** Only a floor-tier cluster writes it: eks-gitops installs the floor gateway on floor clusters alone, and a full-tier gateway sends its logs to Loki. `observability` creates the group on a floor-tier cluster and sets its retention with `otel_log_retention_days` (default 30). The [deployment order](#deployment-order) applies `observability` before `cluster-bootstrap`, whose ArgoCD installs the gateway, so on a new cluster the group exists before the gateway first writes.
 - **Retention:** eks-gitops' floor gateway sets `log_retention: 30`, which the exporter applies only to a group it creates itself. Keep the two equal, so a group the gateway created first carries the same retention.

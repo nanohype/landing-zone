@@ -683,11 +683,48 @@ run "a_floor_cluster_pages_on_a_critical_falco_event" {
     error_message = "the metric filter must read Falco's container and its priority, got ${aws_cloudwatch_log_metric_filter.falco_critical_events[0].pattern}"
   }
 
-  # A record as the floor gateway writes it, raw_log off: Falco's JSON is an
-  # escaped string in body, and the pod's attributes are in resource.
-  #   {"body":"{\"hostname\":\"ip-10-0-1-5\",\"output\":\"Shell spawned in a container\",\"priority\":\"Critical\",\"rule\":\"Terminal shell in container\",\"source\":\"syscall\"}","resource":{"k8s.container.name":"falco","k8s.namespace.name":"falco"}}
-  # CloudWatch decodes body before matching it, so the pattern's regex meets
-  # Falco's JSON as below. RE2 reads \x22 as CloudWatch does.
+  # tests/falco-metric-filter.json is the input of aws logs test-metric-filter,
+  # which docs/operations.md runs against CloudWatch before a first floor-tier
+  # apply: this pattern, and three records exactly as the floor gateway writes
+  # them, raw_log off, so Falco's JSON is an escaped string in body and the
+  # pod's k8s.* attributes are in resource. The fixture must carry the pattern
+  # this component renders.
+  assert {
+    condition     = jsondecode(file("${path.module}/tests/falco-metric-filter.json")).filterPattern == aws_cloudwatch_log_metric_filter.falco_critical_events[0].pattern
+    error_message = "tests/falco-metric-filter.json must carry the pattern falco.tf renders, or the check docs/operations.md runs tests another one"
+  }
+
+  # The pattern as it reads each record, if CloudWatch decodes body before
+  # matching it, which docs/operations.md's check confirms against CloudWatch:
+  # Falco's Critical event matches, and neither Falco's Warning that quotes a
+  # Critical priority in its output nor another container's record with a
+  # Critical priority does. RE2 reads \x22 as CloudWatch does.
+  assert {
+    condition = [
+      for m in jsondecode(file("${path.module}/tests/falco-metric-filter.json")).logEventMessages :
+      jsondecode(m).resource["k8s.container.name"] == "falco"
+      && can(regex(regex("%([^%]*)%", aws_cloudwatch_log_metric_filter.falco_critical_events[0].pattern)[0], jsondecode(m).body))
+    ] == [true, false, false]
+    error_message = "the pattern must match the fixture's Falco Critical record alone"
+  }
+
+  # The fallback docs/operations.md names, should CloudWatch refuse the nested
+  # selector or match body undecoded: a regex over the whole record as stored,
+  # where \x5C? takes the backslash an escaped body puts before each quote. It
+  # still refuses the quoted priority in Falco's Warning, three backslashes deep
+  # there, but has no container to read, so the other container's Critical
+  # record matches too.
+  assert {
+    condition = [
+      for m in jsondecode(file("${path.module}/tests/falco-metric-filter.json")).logEventMessages :
+      can(regex(join("|", [for p in ["Emergency", "Alert", "Critical"] : "\\x5C?\\x22priority\\x5C?\\x22:\\x5C?\\x22${p}\\x5C?\\x22"]), m))
+    ] == [true, false, true]
+    error_message = "the documented fallback must match the fixture's Falco Critical record and the other container's, and not the Warning"
+  }
+
+  # Falco's body at each priority, decoded: the regex takes Emergency, Alert and
+  # Critical, and neither a Warning that quotes Critical in its output, another
+  # key ending in priority, nor an Error.
   assert {
     condition = alltrue([
       for body, want in {
