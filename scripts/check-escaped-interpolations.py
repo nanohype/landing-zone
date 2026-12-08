@@ -56,7 +56,7 @@ EXEMPT: dict[str, str] = {
         "the deny compares each resource's tag with the caller's. Resolved by "
         "OpenTofu it would be one fixed string, matching no role."
     ),
-    "components/aws/agent-iam/tests/agent_iam.tftest.hcl:812": (
+    "components/aws/agent-iam/tests/agent_iam.tftest.hcl:821": (
         "The test asserts the rendered tenant boundary carries that IAM policy "
         "variable as text, so it spells the same escaped form the policy renders."
     ),

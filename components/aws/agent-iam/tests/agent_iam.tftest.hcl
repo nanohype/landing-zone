@@ -662,6 +662,15 @@ run "operator_can_create_but_never_delete_a_schedule_group" {
   }
 
   assert {
+    condition = alltrue([
+      for s in jsondecode(aws_iam_role_policy.operator.policy).Statement :
+      toset(flatten([s.Action])) == toset(["scheduler:GetScheduleGroup", "scheduler:CreateScheduleGroup", "scheduler:TagResource", "scheduler:ListTagsForResource"])
+      if try(s.Sid, "") == "TenantScheduleGroup"
+    ])
+    error_message = "the schedule-group grant must create, read and tag a group and read its tags, and nothing more"
+  }
+
+  assert {
     condition = length([
       for s in jsondecode(aws_iam_role_policy.operator.policy).Statement :
       s if length(setintersection(

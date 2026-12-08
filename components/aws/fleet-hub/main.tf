@@ -389,6 +389,27 @@ resource "aws_iam_policy" "hub_boundary" {
         Resource = "arn:${local.partition}:secretsmanager:${var.region}:${local.account_id}:secret:*-ai-gateway-*-seed-*"
       },
       {
+        # The agent-platform operator's schedule groups. A fleet bootstrap mints
+        # the operator role with this boundary (agent-iam's
+        # operator_permissions_boundary_arn), so the operator's schedule-group
+        # calls pass only where this ceiling admits them: create and read a
+        # tenant's group, tag it, and read its tags to converge them on
+        # reconcile. No delete, as in the operator's own grant: deleting a group
+        # deletes every schedule in it. Scoped to schedule groups in this account
+        # and region; the operator's policy narrows that to its environment's.
+        # scripts/check-fleet-ceiling-parity.py holds this statement equal to the
+        # fleet-vend boundary's one.
+        Sid    = "OperatorScheduleGroupsCeiling"
+        Effect = "Allow"
+        Action = [
+          "scheduler:GetScheduleGroup",
+          "scheduler:CreateScheduleGroup",
+          "scheduler:TagResource",
+          "scheduler:ListTagsForResource",
+        ]
+        Resource = "arn:${local.partition}:scheduler:${var.region}:${local.account_id}:schedule-group/*"
+      },
+      {
         # Ceiling-level twin of the identity policy's WithBoundary gates, so the
         # guarantee survives identity-policy tampering: any role write performed
         # under this boundary must target a role carrying an approved boundary —
