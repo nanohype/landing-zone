@@ -513,11 +513,35 @@ The `observability` component creates each cluster's CloudWatch alarms (API serv
 
 ### Falco detections
 
-A full-tier cluster pages on a Falco detection at Critical or above through a Grafana rule (eks-gitops). A floor-tier cluster evaluates no Grafana rules, so `observability` alarms on the same detections in CloudWatch, wherever the environment's `observability_tier` is `floor`. The cluster's OpenTelemetry gateway writes Falco's `falcosecurity_falco_rules_matches_total` to the `Platform/OTel` namespace through its awsemf exporter, one series per rule and node. The `<cluster>-falco-critical-detection` alarm sums every series at priority 0 (Emergency), 1 (Alert) or 2 (Critical) with a Metrics Insights query. The query excludes priorities 3 to 7, because the Metrics Insights query reference lists only `=`, `!=` and `AND` for `WHERE`, and it needs `ClusterName` and `priority` among each series' dimensions. The alarm pages the critical topic's recipients itself rather than through the critical composite: a composite notifies only when its state changes, so one already in ALARM for a hard-down cluster would swallow a detection.
+A full-tier cluster pages on a Falco detection at Critical or above through a Grafana rule (eks-gitops). A floor-tier cluster evaluates no Grafana rules, so `observability` does it in CloudWatch wherever the environment's `observability_tier` is `floor`, from two signals the cluster's OpenTelemetry gateway writes.
 
-What it cannot see: awsemf sends a cumulative counter as its change since the last point it saw, and by default keeps a new series' first point as that baseline rather than sending it. Falco creates a rule's counter at the rule's first match on a node, so the first detection of each rule on each node reaches CloudWatch neither as a metric nor in the EMF log group `/aws/otel/<cluster>/metrics`, whose events carry the same values awsemf sends. A metric filter on that log group therefore closes nothing. A second match of the same rule on the same node pages.
+**The page: Falco's event records.** Falco writes each detection as one JSON record (`json_output`). The gateway writes it to `/aws/otel/<cluster>/logs`, the group that holds every pod's logs, through its CloudWatch Logs exporter with `raw_log` off. Each record is therefore the exporter's own JSON: Falco's event is an escaped string in `body`, and the pod's `k8s.*` attributes are in `resource`. A metric filter reads the container from `resource`, and matches the `body` string (which CloudWatch decodes first) against a `priority` of `Emergency`, `Alert` or `Critical`:
 
-What closes it is on the gateway: awsemf's `retain_initial_value_of_delta_metric: true` sends a new series' first point as its value. Its cost is that after a gateway restart every series' first point is the counter's whole value since Falco started, so a rule that has matched at Critical before then pages again once.
+```
+{ $.resource.['k8s.container.name'] = "falco" && $.body = %\x22priority\x22:\x22Emergency\x22|\x22priority\x22:\x22Alert\x22|\x22priority\x22:\x22Critical\x22% }
+```
+
+- **Matching:** CloudWatch's filter regex has no grouping and accepts no literal quote, so `\x22` is a quote and `|` separates whole alternatives. The quote before `priority` keeps a key that only ends in `priority` out. `<cluster>-falco-critical-event` pages the critical topic at one match or more in a minute.
+- **Restarts:** one record is one detection, so restarts and replicas do not change the count.
+- **Verification:** CloudWatch documents bracket notation for a top-level key with dots, and the nested form here follows it. `aws logs test-metric-filter` with a sample record confirms the pattern without creating anything.
+
+**The log group.** Only a floor-tier cluster writes it: eks-gitops installs the floor gateway on floor clusters alone, and a full-tier gateway sends its logs to Loki. `observability` creates the group on a floor-tier cluster and sets its retention with `otel_log_retention_days` (default 30). The [deployment order](#deployment-order) applies `observability` before `cluster-bootstrap`, whose ArgoCD installs the gateway, so on a new cluster the group exists before the gateway first writes.
+- **Retention:** eks-gitops' floor gateway sets `log_retention: 30`, which the exporter applies only to a group it creates itself. Keep the two equal, so a group the gateway created first carries the same retention.
+- **A group that already exists:** the gateway creates the group itself if it writes first, on a floor-tier cluster that ran before `observability` managed the group or one whose `cluster-bootstrap` applied before its `observability`. `observability`'s apply then fails, because the group exists. Import it once, then plan and apply as usual:
+
+  ```bash
+  cd live/aws/workload-<env>/us-east-1/<env>/observability
+  terragrunt run -- import 'aws_cloudwatch_log_group.otel_logs[0]' /aws/otel/<cluster>/logs
+  ```
+
+- **Switching full to floor:** change `observability_tier` in the environment's `env.hcl`, then apply `observability` before `cluster-bootstrap`, so the group exists before the new label brings the floor gateway up.
+- **Switching floor to full:** change it the same way, then apply `cluster-bootstrap` first, and `observability` once ArgoCD has removed the floor gateway. That apply destroys the group, with up to `otel_log_retention_days` of every pod's logs. A floor gateway still running would create the group again, outside this component. eks-gitops' [observability-tier runbook](https://github.com/nanohype/eks-gitops/blob/main/docs/runbooks/observability-tier.md) covers the gateway swap itself.
+
+**The ticket: Falco's rule-match counter.** The gateway's awsemf exporter writes `falcosecurity_falco_rules_matches_total` to `Platform/OTel`, one series per rule and node, as its change since the last point it saw. `<cluster>-falco-critical-count` sums every series at priority 0 to 2 with a Metrics Insights query and opens a ticket through the warning topic. It is a backup for a log route that has stopped, not a page, because the counter re-sends old detections.
+- **Restarts re-send.** The last point lives in each gateway replica's memory and expires after 5 minutes. A gateway rollout, an agent reconnecting to the other replica, or 5 minutes without a point therefore starts a series again. Since eks-gitops sets `retain_initial_value_of_delta_metric` on Falco's exporter, that first point is sent at the counter's whole value since Falco started, so each rule that has matched at Critical before then tickets again once. `cumulativetodelta`'s `initial_value: auto` cannot avoid it, because Falco exposes no `_created` start time.
+- **Query shape.** The Metrics Insights query reference lists only `=`, `!=` and `AND` for `WHERE`, so the query excludes priorities 3 to 7. It needs `ClusterName` and `priority` among each series' dimensions.
+
+Each alarm notifies on its own topic rather than through the critical composite. A composite notifies only when its state changes, so one already in ALARM for a hard-down cluster would swallow a detection.
 
 ### Budget Alerts
 
