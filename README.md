@@ -70,7 +70,7 @@ landing-zone/
 │   │   └── aws/            # Dependency wiring per component
 │   └── aws/
 │       ├── cloud.hcl
-│       ├── management/           # Management account (org components)
+│       ├── management/           # Org components: reference wiring (README inside)
 │       ├── workload-development/ # Development account
 │       ├── workload-staging/
 │       ├── workload-production/

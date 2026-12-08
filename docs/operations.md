@@ -22,10 +22,16 @@ Terragrunt resolves the dependency graph and runs components in the correct orde
 
 ### Organization Components
 
+The management account's leaves are applied from the owner's private management repository, never from this one. `live/aws/management/` here is reference wiring: CI renders it, `task plan`, `task apply` and `task destroy` refuse it, and its account id stays a placeholder. The management repository keeps the same paths under `live/`, so each leaf keeps its state key, and sources every component from this repository at a pinned commit (`live/aws/management/README.md` lists what it copies). There, by hand, with the management account's credentials:
+
 ```bash
-task plan ACCOUNT=management REGION=us-east-1 ENVIRONMENT=org COMPONENT=org-identity
-task apply ACCOUNT=management REGION=us-east-1 ENVIRONMENT=org COMPONENT=org-identity
+cd live/aws/management/us-east-1/org/org-identity
+plan_file="$(mktemp -d)/plan.tfplan"
+terragrunt run -- plan -input=false -out="$plan_file"
+terragrunt run -- apply -input=false "$plan_file"
 ```
+
+The plan file sits outside the leaf, as deploy.yml's does: terragrunt runs tofu in its cache directory, and a saved plan holds every value in plain text.
 
 ### Domains
 
@@ -52,6 +58,8 @@ If the apply times out before the delegation resolves, plan and apply the leaf a
 For a from-scratch deployment, apply each component after every component its leaves depend on, in the order below.
 
 ### Organization (run first, once)
+
+In the management repository ([Organization Components](#organization-components)).
 
 ```
 1. org-scp
@@ -264,7 +272,7 @@ The saved plan reads only real dependency outputs. The plan step sets `MOCK_OUTP
 
 Both jobs run non-interactively. `run --all` appends `-input=false` to the plan on its own; in a component's directory terragrunt passes the tofu command through as written, so the workflow spells `-input=false` out. A unit missing a required variable therefore fails at once instead of stopping at tofu's input prompt. Terragrunt's automatic `tofu init` takes no flag from either command line, so both jobs also set `TF_INPUT=false`, which tofu reads as `-input=false` on every command, init included: a backend or variable needing a value fails init at once instead of waiting at a prompt.
 
-The `environment` choice covers only the three workload environments. The management-account `org` components (the [Organization Components](#organization-components) above) are **local-CLI-only** — deploy them with `task apply ACCOUNT=management ENVIRONMENT=org COMPONENT=<component>` under your own admin/SSO credentials. `org` is intentionally not a workflow choice because the management account is applied rarely and by hand.
+The `environment` choice covers only the three workload environments. The management account's `org` components are applied by hand, from the owner's private management repository ([Organization Components](#organization-components) above). `org` is intentionally not a workflow choice: the management account is applied rarely, by hand, from a repository this one does not hold.
 
 **Configuration:** two secrets on each GitHub Environment (Settings > Environments > `<environment>` > Environment secrets), and on nothing broader. The `plan` and `apply` jobs declare `environment: <environment>`, so each environment carries its own account's values:
 

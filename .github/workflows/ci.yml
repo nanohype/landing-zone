@@ -107,9 +107,10 @@ jobs:
           # reports nothing true about the leaf it names. Staging and
           # production leaves, in every account, are planned by drift.yml with
           # each account's own plan role. deploy.yml plans and applies only
-          # live/aws/workload-<env>/ leaves. The hub, org and shared leaves,
-          # and the backup and network development leaves, are run locally
-          # with their own account's credentials (docs/operations.md); no
+          # live/aws/workload-<env>/ leaves. The hub and shared leaves, and
+          # the backup and network development leaves, are run locally with
+          # their own account's credentials (docs/operations.md), and the org
+          # leaves from the owner's private management repository; no
           # workflow plans them.
           #
           # The filter is on the ACCOUNT, not the env directory: backup,

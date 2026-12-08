@@ -20,7 +20,7 @@ aws ce list-cost-allocation-tags --tag-keys Environment PlatformId karpenter.sh/
 #                         <- a key missing from the output has not billed yet; check again the next day
 ```
 
-Then add each listed key to `cost_allocation_tag_keys` in `live/aws/management/us-east-1/org/org-cost/terragrunt.hcl` (`["Environment", "PlatformId"]` once both are listed), and apply that leaf from the management account. The plan shows one `aws_ce_cost_allocation_tag` to create per key.
+Then add each listed key to `cost_allocation_tag_keys` in the management repository's `live/aws/management/us-east-1/org/org-cost/terragrunt.hcl` (`["Environment", "PlatformId"]` once both are listed), and apply that leaf there, from the management account. The leaf in this repository is its reference wiring (`live/aws/management/README.md`). The plan shows one `aws_ce_cost_allocation_tag` to create per key.
 
 ## Inputs and outputs
 

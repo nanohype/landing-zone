@@ -9,7 +9,7 @@ allowed-tools: Bash(task plan *)
 Run `task plan` for the given environment and optional component.
 
 **Arguments:**
-- `$ARGUMENTS[0]` — environment (development, staging, production, org) — required
+- `$ARGUMENTS[0]` — environment (development, staging, production) — required
 - `$ARGUMENTS[1]` — component name (network, cluster, druid, etc.) — defaults to "all"
 
 `task plan` needs the account and region too. Map the environment to its account
@@ -20,7 +20,10 @@ Run `task plan` for the given environment and optional component.
 | development | `workload-development` |
 | staging | `workload-staging` |
 | production | `workload-production` |
-| org | `management` |
+
+The `org` environment is not planned here: `live/aws/management/` is reference
+wiring, and `task plan` refuses it. Its leaves are planned and applied in the
+owner's private management repository (`live/aws/management/README.md`).
 
 **Steps:**
 1. Validate that the environment exists under `live/aws/<account>/us-east-1/<env>/`

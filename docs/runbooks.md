@@ -194,22 +194,28 @@ If the state file itself is corrupted:
 
 1. **Create the account** in AWS Organizations (or import an existing one)
 
-2. **Update org-identity** — add the account to `account_assignments` so SSO users can access it:
+2. **Update org-identity** — add the account to `account_assignments` so SSO users can access it, in the management repository (docs/operations.md, Organization Components):
    ```bash
-   task plan ACCOUNT=management ENVIRONMENT=org COMPONENT=org-identity
-   task apply ACCOUNT=management ENVIRONMENT=org COMPONENT=org-identity
+   cd live/aws/management/us-east-1/org/org-identity
+   plan_file="$(mktemp -d)/plan.tfplan"
+   terragrunt run -- plan -input=false -out="$plan_file"
+   terragrunt run -- apply -input=false "$plan_file"
    ```
 
-3. **Update org-scp** — attach appropriate SCPs to the account's OU:
+3. **Update org-scp** — attach appropriate SCPs to the account's OU, in the management repository (docs/operations.md, Organization Components):
    ```bash
-   task plan ACCOUNT=management ENVIRONMENT=org COMPONENT=org-scp
-   task apply ACCOUNT=management ENVIRONMENT=org COMPONENT=org-scp
+   cd live/aws/management/us-east-1/org/org-scp
+   plan_file="$(mktemp -d)/plan.tfplan"
+   terragrunt run -- plan -input=false -out="$plan_file"
+   terragrunt run -- apply -input=false "$plan_file"
    ```
 
-4. **Update org-security** — add the account to `member_accounts` for GuardDuty/Security Hub:
+4. **Update org-security** — add the account to `member_accounts` for GuardDuty/Security Hub, in the management repository (docs/operations.md, Organization Components):
    ```bash
-   task plan ACCOUNT=management ENVIRONMENT=org COMPONENT=org-security
-   task apply ACCOUNT=management ENVIRONMENT=org COMPONENT=org-security
+   cd live/aws/management/us-east-1/org/org-security
+   plan_file="$(mktemp -d)/plan.tfplan"
+   terragrunt run -- plan -input=false -out="$plan_file"
+   terragrunt run -- apply -input=false "$plan_file"
    ```
 
 5. **Create the state bucket** in the new account:
