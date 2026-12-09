@@ -78,6 +78,6 @@ api.github.com, and a failed lookup fails the run.
 `argocd_sync_impersonation_enabled` passes through to cluster-bootstrap's input of
 the same name, and defaults to off. A vended cluster turns it on only by
 [RB-010](../../../docs/runbooks.md#rb-010-turning-on-argo-cd-sync-impersonation), once
-its three conditions hold on that cluster. Whatever sets this Workspace's variables
+its two conditions hold on that cluster. Whatever sets this Workspace's variables
 sets it, so the eks-fleet `Cluster` composition has to patch it before a vended
 cluster can turn it on.

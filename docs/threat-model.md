@@ -377,27 +377,40 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
 
 - **Elevation of privilege** — an Application writing beyond its owner's rights.
   Argo CD syncs every Application with its application controller's own rights,
-  `*` on `*`, so whatever reaches an Application's source can write any object in
-  the cluster, cluster-scoped ones included. Mitigated by sync impersonation
-  (`argocd_sync_impersonation_enabled`): a sync then runs as the ServiceAccount its
-  AppProject names for the destination, and Kubernetes holds whatever it writes
-  within that identity's grants. Every AppProject `cluster-bootstrap` declares
-  names one for every destination it allows, and the `platform` project syncs
-  `tenants-*` as the operator's per-Platform `argocd-sync` (`argocd-projects.tf`,
-  held by the component's tests). **The switch ships off, and until
-  `docs/runbooks.md`, RB-010, turns it on, this threat is unmitigated.** RB-010
-  turns it on only once three things hold:
+  `*` on `*`. Whatever reaches an Application's source can write any object in the
+  cluster, cluster-scoped ones included, so a tenant can bind itself `edit` or
+  `admin`. Mitigated by sync impersonation (`argocd_sync_impersonation_enabled`): a
+  sync then runs as the ServiceAccount its AppProject names for the destination,
+  and Kubernetes holds whatever it writes within that identity's grants. Every
+  AppProject `cluster-bootstrap` declares names one for every destination it
+  allows (`argocd-projects.tf`, held by the component's tests). The `platform`
+  project syncs `tenants-*` as the operator's per-Platform `argocd-sync`, which is
+  bound to its tier's `eks-agent-platform-tenant-sync` ClusterRole. **The switch
+  ships off, and until `docs/runbooks.md`, RB-010, turns it on, this threat is
+  unmitigated.** RB-010 turns it on once two things hold:
   - every project an Application syncs through names an identity, since with
     enforcement on a project that names none stops syncing;
   - the eks-agent-platform operator release carrying EAP #409 has reconciled every
-    Platform;
-  - eks-gitops' tenant admission rules are on its main and synced.
+    Platform.
 
-  A tenant's sync identity holds what the operator grants it in its namespace, and
-  only those rules keep it from widening its egress, binding a cluster identity, or
-  running a pod as another identity. In force from the first apply, switch or not:
-  app-of-apps syncs through a project of its own, which admits ApplicationSets
-  alone, from the gitops repository, into Argo CD's namespace.
+  In force from the first apply, switch or not: app-of-apps syncs through a
+  project of its own, which admits ApplicationSets alone, from the gitops
+  repository, into Argo CD's namespace.
+- **Elevation of privilege within a tenant's grants** — what RBAC cannot express.
+  The switch holds a tenant's sync to what `eks-agent-platform-tenant-sync` grants
+  in its namespace, and RBAC cannot narrow a grant by what an object says.
+  eks-gitops' tenant admission rules close what is left:
+  - egress policies;
+  - pods under other ServiceAccounts, and ServiceAccount tokens;
+  - RoleBinding subjects;
+  - tampering with the operator's policies;
+  - Envoy Gateway's proxy labels;
+  - the cross-tenant secret store.
+
+  **Until eks-gitops ships them, those holes are open, whether the switch is on or
+  off.** They are a step of their own, which RB-010 checks with server-side dry
+  runs. Neither waits for the other: the switch closes holes the rules cannot,
+  and the rules close holes the switch cannot.
 - **Residual** — the add-ons sync as `argocd-platform-sync`, which is
   cluster-admin: the catalog's charts grant cluster-wide rights to their own
   controllers (Velero's binds cluster-admin), and Kubernetes lets an identity grant

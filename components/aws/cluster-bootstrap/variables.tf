@@ -139,12 +139,15 @@ variable "argocd_sync_impersonation_enabled" {
     AppProject names for the Application's destination, and a sync whose project names
     none fails. It covers every Application in the cluster. On, it also grants
     argocd-server `impersonate` on those ServiceAccounts, which it needs to show live
-    objects; off, that grant does not exist. Turn it on only after (a) every AppProject
-    an Application syncs through names an identity (this component's do, the
+    objects; off, that grant does not exist. Turn it on once (a) every AppProject an
+    Application syncs through names an identity (this component's do, the
     eks-agent-platform operator's do from the release carrying EAP #409, and any other
-    project must), (b) that operator release has reconciled every Platform, and (c)
-    eks-gitops' tenant admission rules are on its main and synced to this cluster.
-    docs/runbooks.md, RB-010, checks all three, then turns it on.
+    project must), and (b) that operator release has reconciled every Platform.
+    docs/runbooks.md, RB-010, checks both, then turns it on. The switch closes a tenant
+    granting itself RBAC beyond its tier's eks-agent-platform-tenant-sync ClusterRole,
+    and any Application syncing with Argo CD's own rights. eks-gitops' tenant admission
+    rules close what RBAC cannot express, as a separate step RB-010 also checks, and
+    neither waits for the other.
   EOT
   type        = bool
   default     = false

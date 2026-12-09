@@ -518,7 +518,21 @@ Other components' alarms (service quotas, budgets, the break-glass delivery alar
 
 `cluster-bootstrap`'s `argocd_sync_impersonation_enabled` sets `application.sync.impersonation.enabled` in `argocd-cm`. Once it is on, Argo CD runs every sync as the ServiceAccount the Application's AppProject names for its destination, and Kubernetes holds every Role and binding a sync writes within that identity's grants. `cluster-bootstrap` writes enforcement (`application.sync.impersonation.enforced`) as `"true"`, so a sync whose project names no matching ServiceAccount fails, rather than running with the controller's own rights.
 
-The switch covers every Application in the cluster. It ships off, and goes on only when all three conditions below hold.
+The switch covers every Application in the cluster. It ships off, and goes on once both conditions below hold.
+
+The switch and eks-gitops' tenant admission rules close different holes, so neither waits for the other:
+- **The switch** closes two holes:
+  - a tenant granting itself RBAC beyond its tier's `eks-agent-platform-tenant-sync` ClusterRole, which the operator binds its sync identity to (binding itself `edit` or `admin`, say);
+  - any Application syncing with Argo CD's own rights.
+- **eks-gitops' admission rules** close what RBAC cannot express:
+  - egress policies;
+  - pods under other ServiceAccounts, and ServiceAccount tokens;
+  - RoleBinding subjects;
+  - tampering with the operator's policies;
+  - Envoy Gateway's proxy labels;
+  - the cross-tenant secret store.
+
+  [Tenant Admission Rules](#tenant-admission-rules) below checks them, as a step of its own.
 
 ### Before the Switch
 
@@ -548,14 +562,34 @@ done
 
 The operator's side of this step is in [eks-agent-platform's deploy runbook](https://github.com/nanohype/eks-agent-platform/blob/main/docs/runbooks/deploy-end-to-end.md).
 
-**(c) eks-gitops' tenant admission rules are on its `main` and synced here.** With the switch on, a tenant's Application syncs as the tenant's own `argocd-sync`, holding whatever the operator grants it in its namespace. RBAC cannot narrow a grant by what an object says, so eks-gitops' admission rules do. In a tenant namespace they must refuse:
+### Turn It On
+
+1. Set `argocd_sync_impersonation_enabled = true` in the environment's `cluster-bootstrap` leaf, through a pull request. On a vended cluster, the fleet root (`fleet/aws/cluster-bootstrap`) takes the same input, from whatever sets its Workspace's variables.
+2. Plan it. Expect two creates: argocd-server's impersonate ClusterRole and its binding. Expect one update, to `helm_release.argocd`, whose `argocd-cm` gains `application.sync.impersonation.enabled: "true"`. The update waits for the binding, so argocd-server may impersonate before any sync does.
+3. Apply exactly that plan.
+
+### After
+
+Argo CD reads the setting from `argocd-cm` at each sync, so no restart is needed. Each Application's next sync runs as its identity. This lists the syncs that failed, with Argo CD's reason. Expect nothing:
+
+```bash
+kubectl get applications -A -o json | jq -r '.items[]
+  | select(.status.operationState.phase == "Failed" or .status.operationState.phase == "Error")
+  | "\(.metadata.namespace)/\(.metadata.name): \(.status.operationState.message)"'
+```
+
+A reason that names impersonation, or a write the API server forbade, means that Application's project entry or its identity's grants are wrong. To turn the switch off, set `argocd_sync_impersonation_enabled = false`, then plan and apply. `argocd-cm` turns impersonation off before argocd-server's grant is removed. Syncs then run with the controller's own rights again. Running workloads are untouched either way.
+
+### Tenant Admission Rules
+
+eks-gitops' tenant admission rules are a step of their own, not a condition of the switch. Run this check whenever eks-gitops ships or changes them, before the switch or after it. A tenant's sync identity holds what its tier's `eks-agent-platform-tenant-sync` ClusterRole grants in its namespace. RBAC cannot narrow a grant by what an object says, so these rules do. In a tenant namespace they must refuse:
 - a NetworkPolicy that declares egress, and any namespaced `cilium.io` object, from anyone but the operator (and Cilium);
 - an update or a delete of the operator's own policies;
 - a pod under another ServiceAccount, such as the sync identity's, and a ServiceAccount-token Secret;
 - a RoleBinding whose subject is a `system:*` identity or belongs to another namespace;
 - Envoy Gateway's proxy labels on anything Envoy Gateway's chain did not make.
 
-The `aws-secrets-manager` ClusterSecretStore must also serve no tenant namespace. eks-gitops ships all of these, and the cluster tracks its `main` (`gitops_repo_branch`). Until every one is synced, a tenant's sync identity could widen its own egress, bind a cluster identity, or run as another identity, so the switch stays off.
+The `aws-secrets-manager` ClusterSecretStore must also serve no tenant namespace, so that no tenant reads another's secrets through it. eks-gitops ships all of these, and the cluster tracks its `main` (`gitops_repo_branch`). Until a rule is synced, the hole it closes stays open, whether the switch is on or off.
 
 The rules select a tenant namespace by the labels the operator writes on it, and the `platform` project's first entry selects it by name. This lists every `tenants-*` namespace the rules would not select. Expect nothing:
 
@@ -567,7 +601,7 @@ kubectl get namespaces -o json | jq -r '.items[]
   | .metadata.name'
 ```
 
-This writes each refused object into one tenant namespace as a server-side dry run, as you: the API server runs admission and stores nothing. Every probe needs a tenant namespace, so until the first Platform has one, (c) cannot be shown. The pod probes satisfy every pod-security rule, so only a tenant rule can refuse them. Expect every line `refused`, and each refusal to come from an admission webhook naming the tenant rule its line describes. If a line is `ADMITTED` or `MISSING`, or a refusal comes from RBAC, a schema error or a pod-security rule alone, that rule is not in force: stop.
+This writes each refused object into one tenant namespace as a server-side dry run, as you: the API server runs admission and stores nothing. Every probe needs a tenant namespace, so until the first Platform has one, this step cannot be shown. The pod probes satisfy every pod-security rule, so only a tenant rule can refuse them. Expect every line `refused`, and each refusal to come from an admission webhook naming the tenant rule its line describes. If a line is `ADMITTED` or `MISSING`, or a refusal comes from RBAC, a schema error or a pod-security rule alone, that rule is not in force and its hole is open. Report it to eks-gitops.
 
 ```bash
 T=$(kubectl get namespaces -l app.kubernetes.io/managed-by=eks-agent-platform,app.kubernetes.io/component=tenant \
@@ -639,26 +673,8 @@ pod rb010-envoy-labels '{app.kubernetes.io/name: envoy, app.kubernetes.io/compon
   | probe "a pod carrying Envoy Gateway's proxy labels"
 ```
 
-The ClusterSecretStore is read, not probed: External Secrets checks a store's conditions when it reconciles, not at admission. Expect conditions that no tenant namespace meets, such as a `namespaceSelector` that excludes `app.kubernetes.io/component=tenant`, or `namespaces`/`namespaceRegexes` that name no `tenants-*`. `"none"` means every namespace may read through it: stop.
+The ClusterSecretStore is read, not probed: External Secrets checks a store's conditions when it reconciles, not at admission. Expect conditions that no tenant namespace meets, such as a `namespaceSelector` that excludes `app.kubernetes.io/component=tenant`, or `namespaces`/`namespaceRegexes` that name no `tenants-*`. `"none"` means every namespace may read through it. Report it to eks-gitops.
 
 ```bash
 kubectl get clustersecretstore aws-secrets-manager -o json | jq '.spec.conditions // "none"'
 ```
-
-### Turn It On
-
-1. Set `argocd_sync_impersonation_enabled = true` in the environment's `cluster-bootstrap` leaf, through a pull request. On a vended cluster, the fleet root (`fleet/aws/cluster-bootstrap`) takes the same input, from whatever sets its Workspace's variables.
-2. Plan it. Expect two creates: argocd-server's impersonate ClusterRole and its binding. Expect one update, to `helm_release.argocd`, whose `argocd-cm` gains `application.sync.impersonation.enabled: "true"`. The update waits for the binding, so argocd-server may impersonate before any sync does.
-3. Apply exactly that plan.
-
-### After
-
-Argo CD reads the setting from `argocd-cm` at each sync, so no restart is needed. Each Application's next sync runs as its identity. This lists the syncs that failed, with Argo CD's reason. Expect nothing:
-
-```bash
-kubectl get applications -A -o json | jq -r '.items[]
-  | select(.status.operationState.phase == "Failed" or .status.operationState.phase == "Error")
-  | "\(.metadata.namespace)/\(.metadata.name): \(.status.operationState.message)"'
-```
-
-A reason that names impersonation, or a write the API server forbade, means that Application's project entry or its identity's grants are wrong. To turn the switch off, set `argocd_sync_impersonation_enabled = false`, then plan and apply. `argocd-cm` turns impersonation off before argocd-server's grant is removed. Syncs then run with the controller's own rights again. Running workloads are untouched either way.
