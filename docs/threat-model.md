@@ -16,6 +16,8 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
                               │
                               ├─► EKS control plane (public? IP-allowlisted)
                               │       │
+                              │       ├─► Argo CD syncs ◄── GitOps repos
+                              │       │
                               │       └─► workloads ──Pod Identity/IRSA──► AWS APIs
                               │
                               ├─► org guardrails (SCPs) ── management account
@@ -371,7 +373,33 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
   (`org-identity`) provides least-privilege permission sets rather than shared
   admin.
 
-## 7. Denial of service
+## 7. GitOps sync  (`cluster-bootstrap`: Argo CD's projects and their identities)
+
+- **Elevation of privilege** — an Application writing beyond its owner's rights.
+  Argo CD syncs every Application with its application controller's own rights,
+  `*` on `*`, so whatever reaches an Application's source can write any object in
+  the cluster, cluster-scoped ones included. Mitigated by sync impersonation
+  (`argocd_sync_impersonation_enabled`): a sync then runs as the ServiceAccount its
+  AppProject names for the destination, and Kubernetes holds whatever it writes
+  within that identity's grants. Every AppProject `cluster-bootstrap` declares
+  names one for every destination it allows, and the `platform` project syncs
+  `tenants-*` as the operator's per-Platform `argocd-sync` (`argocd-projects.tf`,
+  held by the component's tests). **The switch ships off, and until
+  `docs/runbooks.md`, RB-010, turns it on, this threat is unmitigated.** RB-010
+  turns it on only once the eks-agent-platform operator release carrying EAP #409
+  has reconciled every Platform, because with enforcement on, a project that names
+  no identity stops syncing. In force from the first apply, switch or not:
+  app-of-apps syncs through a project of its own, which admits ApplicationSets
+  alone, from the gitops repository, into Argo CD's namespace.
+- **Residual** — the add-ons sync as `argocd-platform-sync`, which is
+  cluster-admin: the catalog's charts grant cluster-wide rights to their own
+  controllers (Velero's binds cluster-admin), and Kubernetes lets an identity grant
+  only what it holds. argocd-server may impersonate it, as it must to show live
+  objects once the switch is on. The chart's own grant to argocd-server, patch on
+  every resource, already reaches as far: it can patch any workload, the
+  application controller's included.
+
+## 8. Denial of service
 
 - **Cluster** — system nodes hitting DiskPressure mid-converge (a real past
   incident). Mitigated: `system_node_disk_size` sizes the Bottlerocket data volume
