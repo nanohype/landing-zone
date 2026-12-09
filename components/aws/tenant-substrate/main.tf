@@ -41,6 +41,9 @@ module "tenant" {
   node_sg_id            = var.node_sg_id
   backup_policy         = var.backup_policy
   force_destroy_buckets = var.force_destroy_buckets
+  ses                   = each.value.ses
+  ses_hosted_zone_id    = var.ses_hosted_zone_id
+  ses_parent_domain     = var.ses_parent_domain
   tags                  = local.tags
 }
 

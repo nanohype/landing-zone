@@ -89,7 +89,7 @@ Order within the org layer is flexible -- these components have no inter-depende
 12. pipeline                  (depends on network + cluster)
 13. governance                (depends on cluster)
 14. private-dns               (depends on network)
-15. tenant-substrate          (depends on network + cluster; provisions each tenant's declared datastores)
+15. tenant-substrate          (depends on network + cluster + dns; provisions each tenant's declared datastores, and a sending domain for each that declares ses)
 16. cost                      (standalone)
 17. backup                    (standalone)
 18. break-glass               (standalone)
@@ -99,7 +99,7 @@ Order within the org layer is flexible -- these components have no inter-depende
 
 A step needs only the components its entry names, so steps whose dependencies have applied can
 run in parallel, and a standalone step can run at any point before the first step that names it:
-`dns` before `cluster-bootstrap`, `bedrock-guardrail` before `agent-iam`. `tenant-substrate`
+`dns` before `cluster-bootstrap` and `tenant-substrate`, `bedrock-guardrail` before `agent-iam`. `tenant-substrate`
 provisions a tenant's declared datastores, its `var.tenants` map rendered from the Platform CRs —
 the operator owns the tenant IAM + Pod Identity (see [First-time AWS Deploy](first-deploy-aws.md)).
 

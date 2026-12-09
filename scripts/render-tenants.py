@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Render a Platform CR's spec.datastores into tenant-substrate's var.tenants.
 
+Each tenant also carries `ses: true` when its Platform declares the ses
+capability (spec.identity.capabilities): tenant-substrate then verifies the
+tenant's sending domain. The other capabilities are the operator's alone.
+
 WHY THIS EXISTS
 
 A tenant declares its stateful substrate once, in its Platform CR. Two consumers
@@ -242,13 +246,22 @@ def render(environment: str, source_root: pathlib.Path) -> dict:
                 f"for {name!r}. The tenant key becomes part of every composed AWS "
                 "resource name, so the two must agree."
             )
-        datastores = platform.get("spec", {}).get("datastores", []) or []
-        out[name] = {
+        spec = platform.get("spec") or {}
+        datastores = spec.get("datastores", []) or []
+        capabilities = (spec.get("identity") or {}).get("capabilities") or []
+        if not isinstance(capabilities, list) or not all(isinstance(c, str) for c in capabilities):
+            raise SystemExit(f"{cr_path}: spec.identity.capabilities must be a list of capability "
+                             "names, as the Platform CRD declares it.")
+        entry: dict = {
             "datastores": [
                 convert_datastore(d, str(cr_path.relative_to(source_root)))
                 for d in datastores
             ]
         }
+        # Only when declared, so a tenant that sends no mail renders as it always has.
+        if "ses" in capabilities:
+            entry["ses"] = True
+        out[name] = entry
     return out
 
 
@@ -339,6 +352,8 @@ kind: Platform
 metadata:
   name: alpha
 spec:
+  identity:
+    capabilities: [eventBridgeScheduler, ses]
   datastores:
     - name: db
       kind: relational
@@ -392,7 +407,7 @@ FULL_RENDERED = {"alpha": {"datastores": [
     {"name": "events", "kind": "stream"},
     {"name": "plain", "kind": "objectStore"},
     {"name": "empty", "kind": "queue"},
-]}}
+], "ses": True}}
 LEAF = "live/aws/workload-selftest/us-east-1/selftest/tenant-substrate"
 SELECTION = f"{LEAF}/tenants.selection.yaml"
 GENERATED = f"{LEAF}/tenants.generated.json"
@@ -430,6 +445,9 @@ CASES: list[tuple[str, dict[str, str | None], list[str], int | None, str]] = [
                                             "{name: t, kind: keyValue, keyValue: "
                                             "{globalSecondaryIndexes: [{name: g, limit: 1}]}}\n"},
      [], 1, "globalSecondaryIndexes carries unmapped field"),
+    ("capabilities that are not a list", {"crs/alpha/platform.yaml": "kind: Platform\nmetadata: {name: alpha}\n"
+                                          "spec:\n  identity: {capabilities: ses}\n"},
+     [], None, "must be a list of capability names"),
     ("two Platform documents", {"crs/alpha/platform.yaml": "kind: Platform\n---\nkind: Platform\n"},
      [], 1, "expected exactly one Platform document"),
     ("a Platform named for another tenant", {"crs/alpha/platform.yaml":
