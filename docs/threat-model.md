@@ -301,7 +301,8 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
   a dynamically-mapped access entry (no hardcoded ARN); extra principals go through
   `access_entries` with real ARNs only.
 - **Residual** — addon supply chain: versions are pinned (`eks_addon_versions`)
-  so an addon cannot silently roll to an unvetted build.
+  so an addon cannot silently roll to an unvetted build, and the cluster tests fail
+  on an add-on the default map leaves unpinned.
 
 ## 4. Workload identity  (`modules/aws/workload-identity`, tenant `pod-identity.tf`)
 

@@ -173,7 +173,7 @@ the shared-hub blast-radius discussion.
 
 | Component | What it provisions |
 |-----------|--------------------|
-| **cluster** | EKS control plane, Karpenter, system node group, access entries |
+| **cluster** | EKS control plane and its managed add-ons, Karpenter, system node group, access entries |
 | **cluster-bootstrap** | Helm-based Cilium CNI + ArgoCD bootstrap, and on an agent-platform cluster the Envoy AI Gateway's two encryption seeds in Secrets Manager |
 | **cluster-addons** | Pod Identity roles for Velero, OpenCost, KEDA, Argo Events/Workflows |
 
@@ -243,6 +243,16 @@ bucket exactly. Set `velero_backup_policy` on `cluster-addons` to a plan key to 
 same substrate: the plan copies its recovery points to the central vault, under the
 conditions above. Default off, because it costs money and no one should discover that on a
 bill.
+
+**A persistent volume's snapshot stays in the cluster's account and region.** Under
+EnableCSI, which eks-gitops sets, Velero snapshots a volume through the CSI snapshot
+controller that `cluster` installs as an EKS add-on: the EBS CSI driver takes an EBS
+snapshot, and the backup in the bucket records which one. `velero_backup_policy` copies the
+bucket, not the snapshots, so the central vault holds a volume's data only where Velero moves
+snapshot data into the bucket (its `snapshotMoveData` option). The driver tags each snapshot
+`kubernetes.io/cluster/<cluster>` = `owned`, as it tags each volume, so a snapshot that
+outlives its cluster can be found and deleted by that tag: the e2e teardown in
+`scripts/e2e.sh` deletes them, and `.github/workflows/destroy.yml` does not.
 
 **A cluster's own restore points are not meant to outlive it.** Clusters here are agent-managed
 and often short-lived — an eks-fleet `Cluster` with `ttlDays > 0` is tagged `Lifecycle=ephemeral`

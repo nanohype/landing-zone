@@ -107,12 +107,13 @@ resource "kubectl_manifest" "disable_aws_node" {
 ################################################################################
 # Reconcile EKS-managed addons against the new Cilium datapath
 #
-# The race: `lz-cluster` installs CoreDNS + `aws-ebs-csi-driver` (and other EKS
-# managed addons) BEFORE this workspace runs, while VPC CNI is still the active
-# datapath. Once Cilium takes over and `aws-node` is patched off (above), those
-# pre-existing pods retain stale ENI-backed routes and can no longer reach the
-# cluster service VIP (172.20.0.1) — manifesting as CrashLoopBackOff with errors
-# like "dial tcp 172.20.0.1:443: i/o timeout".
+# The race: `lz-cluster` installs CoreDNS, `aws-ebs-csi-driver` and
+# `snapshot-controller` (and other EKS managed addons) BEFORE this workspace runs,
+# while VPC CNI is still the active datapath. Once Cilium takes over and
+# `aws-node` is patched off (above), those pre-existing pods retain stale
+# ENI-backed routes and can no longer reach the cluster service VIP (172.20.0.1) —
+# manifesting as CrashLoopBackOff with errors like
+# "dial tcp 172.20.0.1:443: i/o timeout".
 #
 # CoreDNS is the worst case and must be restarted too: its pods keep the stale
 # datapath, so cluster DNS fails and everything resolving a Service name cascades
@@ -120,10 +121,11 @@ resource "kubectl_manifest" "disable_aws_node" {
 # can't render ("dns: lookup argocd-repo-server ... i/o timeout").
 #
 # We run an in-cluster Job (kubectl image) that, after Cilium reports Ready,
-# `rollout restart`s the affected workloads (CoreDNS first, then EBS CSI) so
-# they're recreated against the new datapath. Idempotent: on a subsequent apply where Cilium is unchanged
-# the resource is a no-op (the Job name embeds a hash of the Cilium release
-# ID, so it only re-runs when Cilium itself changes).
+# `rollout restart`s the affected workloads (CoreDNS first, then EBS CSI and the
+# CSI snapshot controller) so they're recreated against the new datapath.
+# Idempotent: on a subsequent apply where Cilium is unchanged the resource is a
+# no-op (the Job name embeds a hash of the Cilium release ID, so it only re-runs
+# when Cilium itself changes).
 ################################################################################
 
 resource "kubernetes_service_account_v1" "bootstrap_reconciler" {
@@ -206,10 +208,13 @@ resource "kubernetes_job_v1" "restart_pre_cilium_addons" {
             echo "Restarting EBS CSI workloads to pick up the Cilium datapath..."
             kubectl -n kube-system rollout restart daemonset/ebs-csi-node
             kubectl -n kube-system rollout restart deployment/ebs-csi-controller
-            echo "Waiting for CoreDNS + EBS CSI workloads to be Ready..."
+            echo "Restarting the CSI snapshot controller to pick up the Cilium datapath..."
+            kubectl -n kube-system rollout restart deployment/snapshot-controller
+            echo "Waiting for CoreDNS, EBS CSI and snapshot controller workloads to be Ready..."
             kubectl -n kube-system rollout status deployment/coredns --timeout=300s
             kubectl -n kube-system rollout status daemonset/ebs-csi-node --timeout=300s
             kubectl -n kube-system rollout status deployment/ebs-csi-controller --timeout=300s
+            kubectl -n kube-system rollout status deployment/snapshot-controller --timeout=300s
             echo "Done."
           EOT
           ]

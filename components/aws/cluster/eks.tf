@@ -2,6 +2,161 @@
 # EKS Cluster
 ################################################################################
 
+locals {
+  # EKS managed add-ons (AWS-managed lifecycle), by name, each with what it is
+  # installed with apart from its version, which eks_addons below adds.
+  # vpc-cni must be installed before node groups via before_compute
+  eks_addon_settings = {
+    vpc-cni = {
+      before_compute              = true
+      resolve_conflicts_on_create = "OVERWRITE"
+      # Prefix delegation packs a /28 (16 IPs) onto each ENI slot instead of a single
+      # secondary IP, so pod density stops being bounded by the instance's secondary-IP
+      # count. WARM_PREFIX_TARGET=1 is the AWS-recommended balance: keep exactly one
+      # spare /28 warm per node, so a fresh node can place pods immediately instead of
+      # serial-attaching IPs under burst scheduling — without hoarding a nodeful of
+      # unused addresses.
+      #
+      # MINIMUM_IP_TARGET is deliberately unset. It (with WARM_IP_TARGET) overrides
+      # WARM_PREFIX_TARGET and only earns its keep when IPv4 space is scarce enough to
+      # ration; the create-mode /16 and owner-sized adopt subnets are not, and one warm
+      # /28 already covers the system node group's steady pod set. Setting a floor here
+      # would turn WARM_PREFIX_TARGET into dead config. Mode-independent — cheap
+      # insurance against IP exhaustion whether the VPC is owned (create) or adopted.
+      configuration_values = jsonencode({
+        env = {
+          ENABLE_PREFIX_DELEGATION = "true"
+          WARM_PREFIX_TARGET       = "1"
+        }
+      })
+    }
+    coredns = {
+      resolve_conflicts_on_create = "OVERWRITE"
+    }
+    kube-proxy = {
+      resolve_conflicts_on_create = "OVERWRITE"
+    }
+    aws-ebs-csi-driver = {
+      resolve_conflicts_on_create = "OVERWRITE"
+      # Credentials come from the ebs_csi_irsa Pod Identity association
+      # (pods.eks.amazonaws.com trust) + the eks-pod-identity-agent addon, so the
+      # addon takes no service_account_role_arn — that annotates the SA for
+      # IRSA/web-identity, which a Pod-Identity-only role can't satisfy and the
+      # controller crashloops on.
+      #
+      # extraVolumeTags is what makes a dynamically provisioned volume
+      # attributable. A PVC-created volume is not in terraform state and carries
+      # only what the driver stamps on it, so without this it reaches EC2 with no
+      # cluster tag at all — and the teardown sweep that looks for volumes tagged
+      # kubernetes.io/cluster/<name> finds none, reports "no orphans", and leaves
+      # every one of them behind. Nothing fails; the volumes simply keep billing
+      # after the cluster is gone.
+      #
+      # The ownership value is `owned` rather than `shared`: these volumes belong
+      # to exactly this cluster and are safe to delete with it, which is the claim
+      # the sweep acts on. Subnets use `shared` (subnet_tags.tf) because a subnet
+      # legitimately outlives any one cluster.
+      configuration_values = jsonencode({
+        controller = { extraVolumeTags = local.ebs_csi_volume_tags }
+      })
+    }
+    # The CSI snapshot controller: the snapshot CRDs (VolumeSnapshot,
+    # VolumeSnapshotContent, VolumeSnapshotClass) and the controller that answers a
+    # VolumeSnapshot by having the volume's CSI driver take it. The EBS CSI driver
+    # above can take an EBS snapshot, but EKS installs neither the CRDs nor the
+    # controller with it, so without this add-on nothing in the cluster can ask for
+    # one. eks-gitops' Velero runs with EnableCSI, under which it snapshots a volume
+    # the EBS CSI driver provisioned through exactly this.
+    #
+    # It calls no AWS API itself (the driver takes the snapshot, under its own Pod
+    # Identity role), so it takes no role and no association. The add-on costs
+    # nothing; each snapshot bills from when it is taken. The driver tags a snapshot
+    # as it tags a volume, kubernetes.io/cluster/<cluster> = owned from
+    # --k8s-tag-cluster-id plus extraVolumeTags, so the teardown sweep in
+    # scripts/e2e.sh that reaps this cluster's volumes by that tag reaps its
+    # snapshots too.
+    #
+    # Its pods start on the VPC CNI datapath, before cluster-bootstrap installs
+    # Cilium, so cluster-bootstrap's reconciler restarts them along with CoreDNS
+    # and the EBS CSI driver's.
+    snapshot-controller = {
+      resolve_conflicts_on_create = "OVERWRITE"
+    }
+    # Pod Identity is the platform-wide identity path: pods obtain role credentials from
+    # the agent's local endpoint, not via AssumeRoleWithWebIdentity against STS. The
+    # network also carries an eks-auth interface VPC endpoint, so credential vending
+    # never leaves the VPC — the global-STS-endpoint hang (a slow us-east-1 STS call
+    # stalling pod startup) does not apply to platform-managed identity, which is why no
+    # AWS_STS_REGIONAL_ENDPOINTS mutation is imposed cluster-wide here.
+    #
+    # It surfaces only for tenant workloads still on IRSA web-identity. Those wanting the
+    # regional-STS guarantee set AWS_STS_REGIONAL_ENDPOINTS=regional in their own pod
+    # spec — a per-workload opt-in the tenant owns, not a blanket cluster policy.
+    eks-pod-identity-agent = {
+      resolve_conflicts_on_create = "OVERWRITE"
+    }
+    # Container Insights. The observability component alarms and dashboards read
+    # the ContainerInsights CloudWatch namespace, and this addon is what fills
+    # it: without a producer those alarms sit INSUFFICIENT_DATA and the
+    # composite rollups can never fire.
+    #
+    # enhanced_container_insights is NOT optional here. It is what publishes the
+    # ClusterName-only dimension rollups the alarms key on — the classic metric
+    # set publishes node_cpu_utilization and node_memory_utilization only under
+    # ClusterName+InstanceId+NodeName, so a cluster-scoped alarm on either finds
+    # nothing. cluster_failed_node_count is ClusterName-only in both sets;
+    # everything else the alarms watch needs enhanced.
+    #
+    # containerLogs is off on purpose, at BOTH tiers. It would tail
+    # /var/log/pods into /aws/containerinsights/<cluster>/application — exactly
+    # the logs the OpenTelemetry node agent already collects and forwards to the
+    # gateway. Two collectors on the same files is double ingestion and double
+    # cost, so this addon stays the metrics producer and the collector keeps
+    # owning logs. That is also what lets floor and full run the same collector
+    # pipeline with only the exporters differing. Disabling it does not touch
+    # the metrics path.
+    #
+    # Pinned to the EKS-default version for cluster_version 1.36, resolved from
+    # the registry. The pin is load-bearing beyond reproducibility here: from
+    # v6.2.0 this addon can run either the Classic pipeline (CloudWatch-format
+    # metric names, EMF) or the OTel one (Prometheus-native names), and the two
+    # publish DIFFERENT metric names. The observability component's alarms read
+    # CloudWatch-format names — node_cpu_utilization, cluster_failed_node_count,
+    # apiserver_request_total_5xx — so this cluster must stay on Classic, which
+    # is what this version's own defaults select (containerInsights.enabled
+    # true, otelContainerInsights.enabled false). A bump that flips that default
+    # silently retargets every alarm at a metric that no longer exists.
+    amazon-cloudwatch-observability = {
+      resolve_conflicts_on_create = "OVERWRITE"
+      # Credentials come from the cloudwatch_observability Pod Identity
+      # association (pod-identity.tf), so the addon takes no
+      # service_account_role_arn and declares no pod_identity_association of its
+      # own — declaring one here as well would collide with that association on
+      # the same (namespace, service account).
+      configuration_values = jsonencode(local.cloudwatch_observability_config)
+    }
+  }
+
+  # Versions are PINNED via var.eks_addon_versions (defaulted to the EKS-default
+  # versions for the default cluster_version) rather than most_recent = true.
+  # most_recent silently rolls each addon to the newest build on every apply, so
+  # two applies weeks apart produce different clusters and an unvetted addon
+  # release lands with no review. Pinning makes the addon set reproducible and
+  # turns upgrades into deliberate, reviewable version bumps.
+  #
+  # Every add-on takes its version here, the same way, so none can read another's
+  # pin. A map a leaf passes replaces the default whole, and an add-on it leaves
+  # out falls back to most_recent, for that add-on alone. The default pins every
+  # add-on above: tests/cluster.tftest.hcl fails on one it leaves to float, and
+  # on a pin for an add-on this cluster does not install.
+  eks_addons = {
+    for name, settings in local.eks_addon_settings : name => merge(settings, {
+      addon_version = lookup(var.eks_addon_versions, name, null)
+      most_recent   = lookup(var.eks_addon_versions, name, null) == null
+    })
+  }
+}
+
 module "eks" {
   source  = "terraform-aws-modules/eks/aws"
   version = "~> 21.0"
@@ -43,136 +198,7 @@ module "eks" {
 
   enabled_log_types = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
 
-  # EKS managed add-ons (AWS-managed lifecycle)
-  # vpc-cni must be installed before node groups via before_compute
-  #
-  # Versions are PINNED via var.eks_addon_versions (defaulted to the EKS-default
-  # versions for the default cluster_version) rather than most_recent = true.
-  # most_recent silently rolls each addon to the newest build on every apply, so
-  # two applies weeks apart produce different clusters and an unvetted addon
-  # release lands with no review. Pinning makes the addon set reproducible and
-  # turns upgrades into deliberate, reviewable version bumps. An addon left out
-  # of the map falls back to most_recent, so adding one never hard-fails.
-  addons = {
-    vpc-cni = {
-      addon_version               = lookup(var.eks_addon_versions, "vpc-cni", null)
-      most_recent                 = lookup(var.eks_addon_versions, "vpc-cni", null) == null
-      before_compute              = true
-      resolve_conflicts_on_create = "OVERWRITE"
-      # Prefix delegation packs a /28 (16 IPs) onto each ENI slot instead of a single
-      # secondary IP, so pod density stops being bounded by the instance's secondary-IP
-      # count. WARM_PREFIX_TARGET=1 is the AWS-recommended balance: keep exactly one
-      # spare /28 warm per node, so a fresh node can place pods immediately instead of
-      # serial-attaching IPs under burst scheduling — without hoarding a nodeful of
-      # unused addresses.
-      #
-      # MINIMUM_IP_TARGET is deliberately unset. It (with WARM_IP_TARGET) overrides
-      # WARM_PREFIX_TARGET and only earns its keep when IPv4 space is scarce enough to
-      # ration; the create-mode /16 and owner-sized adopt subnets are not, and one warm
-      # /28 already covers the system node group's steady pod set. Setting a floor here
-      # would turn WARM_PREFIX_TARGET into dead config. Mode-independent — cheap
-      # insurance against IP exhaustion whether the VPC is owned (create) or adopted.
-      configuration_values = jsonencode({
-        env = {
-          ENABLE_PREFIX_DELEGATION = "true"
-          WARM_PREFIX_TARGET       = "1"
-        }
-      })
-    }
-    coredns = {
-      addon_version               = lookup(var.eks_addon_versions, "coredns", null)
-      most_recent                 = lookup(var.eks_addon_versions, "coredns", null) == null
-      resolve_conflicts_on_create = "OVERWRITE"
-    }
-    kube-proxy = {
-      addon_version               = lookup(var.eks_addon_versions, "kube-proxy", null)
-      most_recent                 = lookup(var.eks_addon_versions, "kube-proxy", null) == null
-      resolve_conflicts_on_create = "OVERWRITE"
-    }
-    aws-ebs-csi-driver = {
-      addon_version               = lookup(var.eks_addon_versions, "aws-ebs-csi-driver", null)
-      most_recent                 = lookup(var.eks_addon_versions, "aws-ebs-csi-driver", null) == null
-      resolve_conflicts_on_create = "OVERWRITE"
-      # Credentials come from the ebs_csi_irsa Pod Identity association
-      # (pods.eks.amazonaws.com trust) + the eks-pod-identity-agent addon, so the
-      # addon takes no service_account_role_arn — that annotates the SA for
-      # IRSA/web-identity, which a Pod-Identity-only role can't satisfy and the
-      # controller crashloops on.
-      #
-      # extraVolumeTags is what makes a dynamically provisioned volume
-      # attributable. A PVC-created volume is not in terraform state and carries
-      # only what the driver stamps on it, so without this it reaches EC2 with no
-      # cluster tag at all — and the teardown sweep that looks for volumes tagged
-      # kubernetes.io/cluster/<name> finds none, reports "no orphans", and leaves
-      # every one of them behind. Nothing fails; the volumes simply keep billing
-      # after the cluster is gone.
-      #
-      # The ownership value is `owned` rather than `shared`: these volumes belong
-      # to exactly this cluster and are safe to delete with it, which is the claim
-      # the sweep acts on. Subnets use `shared` (subnet_tags.tf) because a subnet
-      # legitimately outlives any one cluster.
-      configuration_values = jsonencode({
-        controller = { extraVolumeTags = local.ebs_csi_volume_tags }
-      })
-    }
-    # Pod Identity is the platform-wide identity path: pods obtain role credentials from
-    # the agent's local endpoint, not via AssumeRoleWithWebIdentity against STS. The
-    # network also carries an eks-auth interface VPC endpoint, so credential vending
-    # never leaves the VPC — the global-STS-endpoint hang (a slow us-east-1 STS call
-    # stalling pod startup) does not apply to platform-managed identity, which is why no
-    # AWS_STS_REGIONAL_ENDPOINTS mutation is imposed cluster-wide here.
-    #
-    # It surfaces only for tenant workloads still on IRSA web-identity. Those wanting the
-    # regional-STS guarantee set AWS_STS_REGIONAL_ENDPOINTS=regional in their own pod
-    # spec — a per-workload opt-in the tenant owns, not a blanket cluster policy.
-    eks-pod-identity-agent = {
-      addon_version               = lookup(var.eks_addon_versions, "eks-pod-identity-agent", null)
-      most_recent                 = lookup(var.eks_addon_versions, "eks-pod-identity-agent", null) == null
-      resolve_conflicts_on_create = "OVERWRITE"
-    }
-    # Container Insights. The observability component alarms and dashboards read
-    # the ContainerInsights CloudWatch namespace, and this addon is what fills
-    # it: without a producer those alarms sit INSUFFICIENT_DATA and the
-    # composite rollups can never fire.
-    #
-    # enhanced_container_insights is NOT optional here. It is what publishes the
-    # ClusterName-only dimension rollups the alarms key on — the classic metric
-    # set publishes node_cpu_utilization and node_memory_utilization only under
-    # ClusterName+InstanceId+NodeName, so a cluster-scoped alarm on either finds
-    # nothing. cluster_failed_node_count is ClusterName-only in both sets;
-    # everything else the alarms watch needs enhanced.
-    #
-    # containerLogs is off on purpose, at BOTH tiers. It would tail
-    # /var/log/pods into /aws/containerinsights/<cluster>/application — exactly
-    # the logs the OpenTelemetry node agent already collects and forwards to the
-    # gateway. Two collectors on the same files is double ingestion and double
-    # cost, so this addon stays the metrics producer and the collector keeps
-    # owning logs. That is also what lets floor and full run the same collector
-    # pipeline with only the exporters differing. Disabling it does not touch
-    # the metrics path.
-    #
-    # Pinned to the EKS-default version for cluster_version 1.36, resolved from
-    # the registry. The pin is load-bearing beyond reproducibility here: from
-    # v6.2.0 this addon can run either the Classic pipeline (CloudWatch-format
-    # metric names, EMF) or the OTel one (Prometheus-native names), and the two
-    # publish DIFFERENT metric names. The observability component's alarms read
-    # CloudWatch-format names — node_cpu_utilization, cluster_failed_node_count,
-    # apiserver_request_total_5xx — so this cluster must stay on Classic, which
-    # is what this version's own defaults select (containerInsights.enabled
-    # true, otelContainerInsights.enabled false). A bump that flips that default
-    # silently retargets every alarm at a metric that no longer exists.
-    amazon-cloudwatch-observability = {
-      addon_version               = lookup(var.eks_addon_versions, "amazon-cloudwatch-observability", null)
-      most_recent                 = lookup(var.eks_addon_versions, "amazon-cloudwatch-observability", null) == null
-      resolve_conflicts_on_create = "OVERWRITE"
-      # Credentials come from the cloudwatch_observability Pod Identity
-      # association (pod-identity.tf), so the addon takes no
-      # service_account_role_arn and declares no pod_identity_association of its
-      # own — declaring one here as well would collide with that association on
-      # the same (namespace, service account).
-      configuration_values = jsonencode(local.cloudwatch_observability_config)
-    }
-  }
+  addons = local.eks_addons
 
   # System node group — runs critical platform addons
   eks_managed_node_groups = {

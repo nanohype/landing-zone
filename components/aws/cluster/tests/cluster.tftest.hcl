@@ -367,6 +367,66 @@ run "cloudwatch_addon_disables_automonitor" {
   }
 }
 
+# ── Invariant: every managed add-on runs at a pinned version ──
+#
+# An add-on the version map names nothing for installs at most_recent, which rolls
+# to each newer build on later applies while reading, in a plan, like a choice.
+# That fallback is for a leaf's own map, which replaces the default whole. The
+# default itself must pin every add-on the cluster installs, or a new add-on floats
+# from its first apply with nothing in the diff to show it. A pin for an add-on the
+# cluster does not install is the opposite defect: a version no apply reads, kept
+# current by nobody.
+#
+# The assertions read local.eks_addons, the map module.eks is given, so they see
+# the version each add-on installs at, not only what the variable's default holds.
+run "every_managed_addon_is_pinned_by_default" {
+  command = plan
+
+  assert {
+    condition     = alltrue([for name, addon in local.eks_addons : addon.addon_version != null && !addon.most_recent])
+    error_message = "An EKS managed add-on has no pin in eks_addon_versions' default, so it installs at most_recent and rolls to each newer build on later applies. Pin it to the EKS-default version for the default cluster_version; the command is in the variable's description."
+  }
+
+  assert {
+    condition     = length(setsubtract(keys(var.eks_addon_versions), keys(local.eks_addons))) == 0
+    error_message = "eks_addon_versions' default pins an add-on the cluster does not install, a version no apply reads. Remove the pin, or install the add-on in eks.tf."
+  }
+}
+
+# The EBS CSI driver can take a snapshot, but nothing in the cluster can ask it for
+# one without the snapshot CRDs and controller, which EKS ships as a separate
+# add-on. eks-gitops' Velero, under EnableCSI, snapshots a volume the driver
+# provisioned through them. Dropping the controller while keeping the driver leaves
+# no PVC snapshottable through CSI, and the driver reporting healthy throughout.
+run "the_ebs_csi_driver_comes_with_the_snapshot_controller" {
+  command = plan
+
+  assert {
+    condition     = contains(keys(local.eks_addons), "aws-ebs-csi-driver") && contains(keys(local.eks_addons), "snapshot-controller")
+    error_message = "The cluster installs the EBS CSI driver without the snapshot-controller add-on, so nothing can ask the driver for a snapshot: no VolumeSnapshot CRDs, no controller, and Velero's CSI snapshots of its volumes fail."
+  }
+}
+
+# A leaf's own map replaces the default whole, and an add-on it leaves out installs
+# at most_recent: that add-on alone, while the ones the map names keep their pins.
+run "a_leaf_map_floats_only_the_addons_it_leaves_out" {
+  command = plan
+
+  variables {
+    eks_addon_versions = { kube-proxy = "v1.36.0-eksbuild.13" }
+  }
+
+  assert {
+    condition     = local.eks_addons["kube-proxy"].addon_version == "v1.36.0-eksbuild.13" && !local.eks_addons["kube-proxy"].most_recent
+    error_message = "kube-proxy, which the leaf's map pins, does not install at that pin."
+  }
+
+  assert {
+    condition     = local.eks_addons["snapshot-controller"].addon_version == null && local.eks_addons["snapshot-controller"].most_recent
+    error_message = "snapshot-controller, which the leaf's map leaves out, does not fall back to most_recent."
+  }
+}
+
 # The EKS module names the system node group's IAM role with the prefix
 # <env>-system-eks-node-group-, and IAM caps a name_prefix at 38, so an
 # environment of 16 characters is refused where it enters, rather than at apply.

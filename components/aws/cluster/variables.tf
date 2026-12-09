@@ -89,13 +89,14 @@ variable "cluster_version" {
 variable "eks_addon_versions" {
   description = <<-EOT
     Pinned EKS managed add-on versions, keyed by addon name (vpc-cni, coredns,
-    kube-proxy, aws-ebs-csi-driver, eks-pod-identity-agent,
+    kube-proxy, aws-ebs-csi-driver, snapshot-controller, eks-pod-identity-agent,
     amazon-cloudwatch-observability). Pinning makes the
     addon set reproducible instead of rolling to most_recent on every apply. The
     defaults are the EKS-default versions for the default cluster_version (1.36);
     RE-PIN THEM WHEN cluster_version CHANGES. Source current values with
-    ``aws eks describe-addon-versions --kubernetes-version <ver> --query 'addons[].{n:addonName,v:addonVersions[?compatibilities[?defaultVersion==`true`]].addonVersion|[0]}'``.
-    An addon omitted from this map falls back to most_recent for that addon only.
+    ``aws eks describe-addon-versions --kubernetes-version <ver> --query 'addons[].{n:addonName,v:addonVersions[?compatibilities[?clusterVersion==`"<ver>"` && defaultVersion]].addonVersion|[0]}'``.
+    A map set here replaces the default whole: an addon it omits falls back to
+    most_recent for that addon only.
   EOT
   type        = map(string)
   # EKS addon builds have no Renovate datasource. The authoritative source is
