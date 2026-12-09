@@ -511,3 +511,57 @@ Start from the alarm's state reason in its CloudWatch history. A reason saying n
 3. `aws eks list-pod-identity-associations --cluster-name <cluster> --namespace amazon-cloudwatch`: the association for `cloudwatch-agent` exists.
 
 Other components' alarms (service quotas, budgets, the break-glass delivery alarm) notify on their own topics and are outside this runbook.
+
+---
+
+## RB-010: Turning On Argo CD Sync Impersonation
+
+`cluster-bootstrap`'s `argocd_sync_impersonation_enabled` sets `application.sync.impersonation.enabled` in `argocd-cm`. Once it is on, Argo CD runs every sync as the ServiceAccount the Application's AppProject names for its destination, and Kubernetes holds every Role and binding a sync writes within that identity's grants. `cluster-bootstrap` writes enforcement (`application.sync.impersonation.enforced`) as `"true"`, so a sync whose project names no matching ServiceAccount fails, rather than running with the controller's own rights.
+
+The switch covers every Application in the cluster. It ships off, and goes on only when both conditions below hold.
+
+### Before the Switch
+
+**(a) Every AppProject an Application syncs through names an identity.**
+- `cluster-bootstrap`'s own projects do, and its tests hold them to it:
+  - `platform` names `argocd-sync` for `tenants-*` destinations, then `argocd:argocd-platform-sync` for every other destination;
+  - `app-of-apps` names `argocd:argocd-app-of-apps-sync`.
+- The eks-agent-platform operator's per-Platform projects do from the release carrying EAP #409.
+- Any other project must name one before the switch.
+
+This lists every project that an Application syncs through and that names no ServiceAccount. Expect nothing:
+
+```bash
+comm -12 \
+  <(kubectl get appprojects -A -o json \
+      | jq -r '.items[] | select((.spec.destinationServiceAccounts // []) | length == 0) | .metadata.name' | sort -u) \
+  <(kubectl get applications -A -o jsonpath='{range .items[*]}{.spec.project}{"\n"}{end}' | sort -u)
+```
+
+**(b) The operator release carrying EAP #409 has reconciled every Platform.** Each tenant namespace then holds the `argocd-sync` ServiceAccount that the `platform` project's first entry names. This lists every tenant namespace without it. Expect nothing:
+
+```bash
+for ns in $(kubectl get namespaces -o name | sed -n 's|^namespace/\(tenants-.*\)$|\1|p'); do
+  kubectl -n "$ns" get serviceaccount argocd-sync -o name >/dev/null 2>&1 || echo "$ns"
+done
+```
+
+The operator's side of this step is in [eks-agent-platform's deploy runbook](https://github.com/nanohype/eks-agent-platform/blob/main/docs/runbooks/deploy-end-to-end.md).
+
+### Turn It On
+
+1. Set `argocd_sync_impersonation_enabled = true` in the environment's `cluster-bootstrap` leaf, through a pull request.
+2. Plan it. Expect one update, to `helm_release.argocd`, whose `argocd-cm` gains `application.sync.impersonation.enabled: "true"`.
+3. Apply exactly that plan.
+
+### After
+
+Argo CD reads the setting from `argocd-cm` at each sync, so no restart is needed. Each Application's next sync runs as its identity. This lists the syncs that failed, with Argo CD's reason. Expect nothing:
+
+```bash
+kubectl get applications -A -o json | jq -r '.items[]
+  | select(.status.operationState.phase == "Failed" or .status.operationState.phase == "Error")
+  | "\(.metadata.namespace)/\(.metadata.name): \(.status.operationState.message)"'
+```
+
+A reason that names impersonation, or a write the API server forbade, means that Application's project entry or its identity's grants are wrong. To turn the switch off, set `argocd_sync_impersonation_enabled = false`, then plan and apply. Syncs then run with the controller's own rights again. Running workloads are untouched either way.

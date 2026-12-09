@@ -1,0 +1,264 @@
+################################################################################
+# Argo CD projects, and the identities their syncs run as
+#
+# Without sync impersonation, Argo CD syncs every Application with its application
+# controller's own rights: `*` on `*`, the chart's controller ClusterRole. With it
+# on (application.sync.impersonation.enabled in argocd-cm, which
+# var.argocd_sync_impersonation_enabled sets), a sync runs as the ServiceAccount its
+# AppProject's destinationServiceAccounts names for the Application's destination.
+# Kubernetes' escalation check then holds every Role and binding the sync writes
+# within that identity's own grants.
+#
+# The switch covers every Application in the cluster, and with enforcement on, as it
+# is by default and as argocd-cm sets it here, a sync whose project names no
+# matching entry fails. So every project declared here names an identity for every
+# destination it allows, whether the switch is on or not: Argo CD ignores the
+# entries while it is off. tests/cluster-bootstrap.tftest.hcl fails on a project
+# that names none, and docs/runbooks.md, RB-010, says when the switch may go on.
+#
+# How Argo CD v3.6.4 reads the entries (util/settings/impersonation.go):
+#   - the first entry whose server and namespace globs match the Application's
+#     destination wins, and its namespace glob is matched against the destination
+#     namespace as written, which may be empty;
+#   - a ServiceAccount written <namespace>:<name> is taken as written;
+#   - one written without a namespace resolves in the destination namespace.
+################################################################################
+
+locals {
+  argocd_namespace         = "argocd"
+  argocd_in_cluster_server = "https://kubernetes.default.svc"
+
+  # A tenant's identity: the ServiceAccount the eks-agent-platform operator writes
+  # and binds in each tenants-<platform> namespace, from the release carrying EAP
+  # #409. It is named without a namespace, so Argo CD resolves it in the
+  # Application's destination namespace, the tenant's own.
+  argocd_tenant_sync_service_account = "argocd-sync"
+
+  # This component's two identities, in Argo CD's namespace.
+  argocd_platform_sync_service_account    = "argocd-platform-sync"
+  argocd_app_of_apps_sync_service_account = "argocd-app-of-apps-sync"
+
+  # Every AppProject this component declares, by name. The specs are written in
+  # full here, so the test reads exactly what reaches the cluster.
+  argocd_projects = {
+    # The catalog's add-ons sync through this project, and so do tenants on the
+    # default ApplicationSet path.
+    platform = {
+      description = "Platform infrastructure addons"
+      sourceRepos = ["*"]
+      destinations = [{
+        server    = local.argocd_in_cluster_server
+        namespace = "*"
+      }]
+      clusterResourceWhitelist = [{
+        group = "*"
+        kind  = "*"
+      }]
+      destinationServiceAccounts = [
+        # First, so it wins for a tenant's namespace: a tenant's Application syncs
+        # as its own Platform's identity, never the platform's.
+        {
+          server                = local.argocd_in_cluster_server
+          namespace             = "tenants-*"
+          defaultServiceAccount = local.argocd_tenant_sync_service_account
+        },
+        # Then every other destination, an empty namespace included: the add-ons.
+        # portal-tenants names no destination namespace, so `tenants-*` cannot
+        # match it and this entry does.
+        {
+          server                = local.argocd_in_cluster_server
+          namespace             = "*"
+          defaultServiceAccount = "${local.argocd_namespace}:${local.argocd_platform_sync_service_account}"
+        },
+      ]
+    }
+
+    # The app-of-apps Application alone. It syncs the top level of eks-gitops'
+    # applicationsets/ directory, without recursing, into Argo CD's namespace, and
+    # that level holds ApplicationSets and nothing else. The project admits that
+    # one kind from that one repository, so a sync that writes anything else fails
+    # here, before any identity is asked.
+    app-of-apps = {
+      description = "app-of-apps: eks-gitops' ApplicationSets, into Argo CD's namespace"
+      sourceRepos = [var.gitops_repo_url]
+      destinations = [{
+        server    = local.argocd_in_cluster_server
+        namespace = local.argocd_namespace
+      }]
+      clusterResourceWhitelist   = []
+      namespaceResourceWhitelist = [{ group = "argoproj.io", kind = "ApplicationSet" }]
+      destinationServiceAccounts = [{
+        server                = local.argocd_in_cluster_server
+        namespace             = local.argocd_namespace
+        defaultServiceAccount = "${local.argocd_namespace}:${local.argocd_app_of_apps_sync_service_account}"
+      }]
+    }
+  }
+}
+
+resource "kubectl_manifest" "argocd_project" {
+  for_each = local.argocd_projects
+
+  yaml_body = yamlencode({
+    apiVersion = "argoproj.io/v1alpha1"
+    kind       = "AppProject"
+    metadata = {
+      name      = each.key
+      namespace = local.argocd_namespace
+    }
+    spec = each.value
+  })
+
+  depends_on = [
+    helm_release.argocd,
+    kubernetes_service_account_v1.argocd_platform_sync,
+    kubernetes_service_account_v1.argocd_app_of_apps_sync,
+  ]
+}
+
+moved {
+  from = kubectl_manifest.platform_project
+  to   = kubectl_manifest.argocd_project["platform"]
+}
+
+################################################################################
+# The platform's identity: cluster-admin, and why
+#
+# That is as tight as the catalog allows. Kubernetes lets an identity write a
+# Role, a ClusterRole or a binding only when it holds every permission granted, or
+# the `bind` or `escalate` verb, which come to the same thing. The catalog grants
+# cluster-wide rights to its own controllers: Velero's chart (12.2.5) binds its
+# server to cluster-admin itself, under its default rbac.clusterAdministrator,
+# which eks-gitops leaves on. It also writes CRDs, admission webhooks and
+# namespaces. A narrower identity would fail those syncs once the switch is on.
+#
+# So the add-ons sync with what Argo CD's controller holds today. What the switch
+# narrows is tenants: their Applications in the platform project sync as their own
+# Platform's identity, by the project's first entry, and the operator's own
+# projects name theirs.
+################################################################################
+
+resource "kubernetes_service_account_v1" "argocd_platform_sync" {
+  metadata {
+    name      = local.argocd_platform_sync_service_account
+    namespace = local.argocd_namespace
+  }
+
+  depends_on = [helm_release.argocd]
+}
+
+resource "kubernetes_cluster_role_binding_v1" "argocd_platform_sync" {
+  metadata {
+    name = local.argocd_platform_sync_service_account
+  }
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "ClusterRole"
+    name      = "cluster-admin"
+  }
+  subject {
+    kind      = "ServiceAccount"
+    name      = kubernetes_service_account_v1.argocd_platform_sync.metadata[0].name
+    namespace = kubernetes_service_account_v1.argocd_platform_sync.metadata[0].namespace
+  }
+}
+
+################################################################################
+# app-of-apps' identity: its ApplicationSets, in Argo CD's namespace
+################################################################################
+
+resource "kubernetes_service_account_v1" "argocd_app_of_apps_sync" {
+  metadata {
+    name      = local.argocd_app_of_apps_sync_service_account
+    namespace = local.argocd_namespace
+  }
+
+  depends_on = [helm_release.argocd]
+}
+
+resource "kubernetes_role_v1" "argocd_app_of_apps_sync" {
+  metadata {
+    name      = local.argocd_app_of_apps_sync_service_account
+    namespace = local.argocd_namespace
+  }
+
+  # What the sync writes, prunes and diffs: the ApplicationSets.
+  rule {
+    api_groups = ["argoproj.io"]
+    resources  = ["applicationsets"]
+    verbs      = ["get", "list", "watch", "create", "update", "patch", "delete"]
+  }
+
+  # What Argo CD's UI reads as this identity once the switch is on: the events on
+  # those ApplicationSets.
+  rule {
+    api_groups = [""]
+    resources  = ["events"]
+    verbs      = ["get", "list", "watch"]
+  }
+}
+
+resource "kubernetes_role_binding_v1" "argocd_app_of_apps_sync" {
+  metadata {
+    name      = local.argocd_app_of_apps_sync_service_account
+    namespace = local.argocd_namespace
+  }
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "Role"
+    name      = kubernetes_role_v1.argocd_app_of_apps_sync.metadata[0].name
+  }
+  subject {
+    kind      = "ServiceAccount"
+    name      = kubernetes_service_account_v1.argocd_app_of_apps_sync.metadata[0].name
+    namespace = kubernetes_service_account_v1.argocd_app_of_apps_sync.metadata[0].namespace
+  }
+}
+
+################################################################################
+# argocd-server may impersonate the sync identities, and nothing else
+#
+# Once the switch is on, argocd-server reads and acts on live objects as the same
+# identity the sync uses: a resource's live manifest, its events, its pod logs,
+# its actions, and a patch or delete from the UI (getApplicationClusterConfig in
+# server/application/application.go at v3.6.4). Kubernetes lets it act as a
+# ServiceAccount only with `impersonate` on that ServiceAccount, and the chart's
+# argocd-server ClusterRole grants none, so without this each of those would be
+# refused. The application controller needs no grant: its ClusterRole is `*` on
+# `*`. Names, not a wildcard, so the server can act as these identities alone.
+################################################################################
+
+resource "kubernetes_cluster_role_v1" "argocd_server_sync_impersonation" {
+  metadata {
+    name = "argocd-server-sync-impersonation"
+  }
+
+  rule {
+    api_groups = [""]
+    resources  = ["serviceaccounts"]
+    verbs      = ["impersonate"]
+    resource_names = [
+      local.argocd_tenant_sync_service_account,
+      local.argocd_platform_sync_service_account,
+      local.argocd_app_of_apps_sync_service_account,
+    ]
+  }
+
+  depends_on = [helm_release.argocd]
+}
+
+resource "kubernetes_cluster_role_binding_v1" "argocd_server_sync_impersonation" {
+  metadata {
+    name = "argocd-server-sync-impersonation"
+  }
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "ClusterRole"
+    name      = kubernetes_cluster_role_v1.argocd_server_sync_impersonation.metadata[0].name
+  }
+  subject {
+    kind      = "ServiceAccount"
+    name      = "argocd-server"
+    namespace = local.argocd_namespace
+  }
+}
