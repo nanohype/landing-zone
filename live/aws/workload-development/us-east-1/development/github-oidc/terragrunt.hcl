@@ -69,7 +69,7 @@ include "envcommon" {
 # account-GLOBAL, so pinning them to a regional tree was always a claim the
 # resources do not make. That argument stands on its own and survives the SCP
 # changing — which matters, because the estate-wide move that came after it was
-# driven by the Ventures OU's `guardrail-region-lock`, a different reason that
+# driven by the account OU's `guardrail-region-lock`, a different reason that
 # could be repealed.
 
 # THE DEPLOY ROLE'S PERMISSIONS. deploy.yml applies every workload-development

@@ -271,12 +271,12 @@ Approximate $/day at default sizes:
 | Setting | Development | Production |
 |---|---|---|
 | EKS control plane | $2.40 | $2.40 |
-| System node pool | $4-6 (1-2× m5.large) | $14 (3× m5.large) |
+| System node pool | $8 (2× m7g.xlarge) | $12 (3× m7g.xlarge) |
 | Karpenter-provisioned addons | $5-15 | $25-50 |
 | NAT Gateways (3) + EIPs | $3 | $3 |
 | S3 + EBS | $0.50 | $1.50 |
 | Secrets Manager + Route 53 | $0.30 | $0.30 |
-| **Baseline** | **~$15-25/day** | **~$45-70/day** |
+| **Baseline** | **~$19-29/day** | **~$44-69/day** |
 | +Managed monitoring (AMP+AMG) | +$3/day | +$5-8/day |
 | +Druid | +$40/day | +$50/day |
 
