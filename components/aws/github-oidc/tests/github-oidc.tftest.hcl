@@ -447,6 +447,65 @@ run "plan_role_is_read_only" {
   }
 }
 
+# ReadOnlyAccess reaches every S3 object in the account, and an account can hold its
+# owner's mail and site beside this platform. A plan reads no object but state, so
+# the role is denied every object outside this account's state bucket. The ARN is
+# built from the account at apply, so no bucket is named in this repository.
+run "plan_role_reads_no_object_but_state" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_iam_role_policy.plan_object_reads[0].role == var.plan_role_name &&
+      length(jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement) == 1
+    )
+    error_message = "the plan role must carry its object-read policy, with exactly one statement"
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].Effect == "Deny" &&
+      jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].Action == "s3:GetObject*" &&
+      jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].NotResource == "arn:aws:s3:::123456789012-us-east-1-tfstate/*" &&
+      !can(jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].Resource) &&
+      !can(jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].Condition)
+    )
+    error_message = "the plan role must be denied s3:GetObject* on every object outside this account's state bucket (<account>-<region>-tfstate), with no condition that could lift it"
+  }
+}
+
+# The drift plan role in an account holding staging or production reads every
+# environment's state there, and nothing else.
+run "a_drift_plan_role_reads_no_object_but_state" {
+  command = plan
+
+  variables {
+    environment                 = "staging"
+    account_environments        = ["staging"]
+    github_repos                = ["landing-zone"]
+    allowed_subject_claims      = ["environment:staging"]
+    plan_allowed_subject_claims = ["environment:drift"]
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].NotResource == "arn:aws:s3:::123456789012-us-east-1-tfstate/*"
+    error_message = "a drift plan role must be denied every object outside this account's state bucket, as the development one is"
+  }
+}
+
+run "no_plan_role_carries_no_object_read_deny" {
+  command = plan
+
+  variables {
+    create_plan_role = false
+  }
+
+  assert {
+    condition     = length(aws_iam_role_policy.plan_object_reads) == 0
+    error_message = "with no plan role there is nothing to hold, and no object-read policy"
+  }
+}
+
 run "deploy_role_trust_is_unchanged_by_the_plan_role" {
   command = plan
 

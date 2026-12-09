@@ -115,10 +115,13 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
   admin credentials; `deploy.yml` gets `AccessDenied` on them, except the
   per-commit `Revision` retag, which the boundary leaves writable.
 - **Information disclosure** — the read-only plan role. It carries account-wide
-  `ReadOnlyAccess`: every S3 object, state files included, and every DynamoDB
-  item in the account. Mitigated by tying its trust to the ACCOUNT, which is the
-  boundary that matters: the role is account-global and one state bucket holds
-  every environment's state, so a leaf's environment directory decides nothing.
+  `ReadOnlyAccess`: state files, and every DynamoDB item in the account. Its S3
+  object reads stop at state: `github-oidc` denies the role `s3:GetObject*` on
+  every object outside this account's state bucket, so it reads none of the mail,
+  site or other objects an account can hold beside this platform. Mitigated by
+  tying its trust to the ACCOUNT, which is the boundary that matters: the role is
+  account-global and one state bucket holds every environment's state, so a
+  leaf's environment directory decides nothing.
   `live/_envcommon/aws/github-oidc.hcl` reads every `env.hcl` under the account
   directory and passes the set as `account_environments` (required, validated
   against the env.hcl vocabulary, and required to contain the leaf's own
