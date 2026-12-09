@@ -87,10 +87,16 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
   it leaves outlives its one-hour session by those routes; Organizations and
   account-setting writes; and the audit-disabling verbs of `org-scp`'s
   `DenyDisablingSecurity`, which binds nothing until an operator attaches it
-  (section 6). The component refuses `AdministratorAccess` or `IAMFullAccess` in
-  `managed_policy_arns` without a boundary (a check on those two names, not an
-  analysis of what a policy grants), and `tofu test` pins the boundary on both
-  roles and every statement's exact actions. **Residual, stated rather than
+  (section 6); any change to SES receiving, which no component manages; and,
+  because the account reused as development holds a production site and its
+  inbound mail beside the platform, every S3 action on the buckets, and every
+  change to the hosted zones and CloudFront distributions, that the account's
+  `protected_resources_parameter` names (an SSM parameter the owner writes, so no
+  name is in this repository, and no plan shows one). The component refuses
+  `AdministratorAccess` or `IAMFullAccess` in `managed_policy_arns` without a
+  boundary (a check on those two names, not an analysis of what a policy
+  grants), and `tofu test` pins the boundary on both roles and every
+  statement's exact actions. **Residual, stated rather than
   discovered: the boundary is not containment.** It caps the session, not what
   the session creates, and it does not require created roles to carry it,
   because the development tree creates roles in a dozen components, most with
@@ -102,12 +108,13 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
   `break-glass`'s), request a fresh OIDC token in the same job (it holds
   `id-token: write`), and call `sts:AssumeRoleWithWebIdentity` — unauthenticated,
   so the caller's boundary is never evaluated. From that role it can rewrite the
-  deploy role's trust, version the boundary into an allow-all or delete the
-  provider. A role trusting a principal outside the account, a new SAML or OIDC
-  provider, or an uncapped role handed to compute the job starts work the same
-  way. It can also replace (not strip) a boundary on another role, which
-  components legitimately set. IAM has no condition key on a trust policy's
-  contents, so no deny on the session can refuse "a role trusting GitHub".
+  deploy role's trust, version the boundary into an allow-all, delete the
+  provider, or reach the site and the mail. A role trusting a principal outside
+  the account, a new SAML or OIDC provider, or an uncapped role handed to
+  compute the job starts work the same way. It can also replace (not strip) a
+  boundary on another role, which components legitimately set. IAM has no
+  condition key on a trust policy's contents, so no deny on the session can
+  refuse "a role trusting GitHub".
   Closing this means threading a boundary input through every role-creating
   component and denying `CreateRole`/`PutRolePermissionsBoundary` unless the
   request names an allowed boundary, as `fleet-vend` does for vended clusters.

@@ -87,6 +87,17 @@ include "envcommon" {
 # Security Hub or Access Analyzer. The component refuses AdministratorAccess
 # (or IAMFullAccess) without a boundary.
 #
+# WHAT ELSE THIS ACCOUNT HOLDS. The account reused as development also holds a
+# production site and inbound mail, which AdministratorAccess would reach. The
+# boundary denies every S3 action on the buckets, and every change to the
+# hosted zones and CloudFront distributions, that the SSM String parameter in
+# protected_resources_parameter names, and every change to SES receiving in
+# any account. The names are the owner's, written once into that parameter
+# (docs/operations.md, "What the CI roles may not touch"), never into this
+# repository, and the plan fails until the parameter exists. An account that
+# holds nothing else writes empty lists. Never name the zone a dns leaf adopts:
+# dns writes its certificate validation records there.
+#
 # It is a guard against direct self-modification and long-lived credentials,
 # NOT containment of a job that sets out to escape it. Role creation is not
 # capped (a dozen components create roles, most with no boundary input), so a
@@ -114,4 +125,6 @@ inputs = {
   create_oidc_provider        = false
   managed_policy_arns         = ["arn:aws:iam::aws:policy/AdministratorAccess"]
   create_permissions_boundary = true
+
+  protected_resources_parameter = "/eks-agent-platform/development/ci/protected_resources"
 }

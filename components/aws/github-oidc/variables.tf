@@ -228,7 +228,8 @@ variable "create_permissions_boundary" {
     github-oidc leaf creates (or their Component tag) or the GitHub OIDC
     provider; strip a boundary from any principal; assume a role or mint an IAM
     user, password or access key; write to Organizations or account settings;
-    disable CloudTrail, GuardDuty, Config, Security Hub or Access Analyzer. It
+    disable CloudTrail, GuardDuty, Config, Security Hub or Access Analyzer;
+    change SES receiving; touch what protected_resources_parameter names. It
     does not cap the roles the session creates, so it is a guard against direct
     self-modification and long-lived credentials, not containment of a job that
     sets out to escape it (one CreateRole trusting the GitHub OIDC provider and
@@ -258,6 +259,30 @@ variable "permissions_boundary_name" {
   validation {
     condition     = can(regex("^[A-Za-z0-9+=,.@_-]{1,128}$", var.permissions_boundary_name))
     error_message = "permissions_boundary_name must be a valid IAM policy name: 1 to 128 of letters, digits and +=,.@_-."
+  }
+}
+
+variable "protected_resources_parameter" {
+  description = <<-EOT
+    Full path of an SSM String parameter, in this account and region, naming what
+    else the account holds that no role this leaf creates may touch, such as its
+    owner's mail and site. Its value is a JSON object:
+      {"s3_buckets": [...], "hosted_zone_ids": [...], "cloudfront_distribution_ids": [...]}
+    with each list empty where the account holds none. The permissions boundary then
+    denies every S3 action on each bucket and its objects, every change to each
+    hosted zone and every change to each distribution, whatever the roles' own
+    policies grant. The owner writes it once (docs/operations.md, What the CI roles
+    may not touch), so no name is written in this repository, and no plan shows the
+    names. A plan fails while the parameter is missing, is a SecureString, or holds
+    anything else. Empty (the default) reads no parameter. Needs
+    create_permissions_boundary, since the denies live in that boundary.
+  EOT
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.protected_resources_parameter == "" || (startswith(var.protected_resources_parameter, "/") && var.create_permissions_boundary)
+    error_message = "protected_resources_parameter names an SSM parameter by its full path, starting with /, and needs create_permissions_boundary = true: the denies it adds live in the boundary this component creates."
   }
 }
 
