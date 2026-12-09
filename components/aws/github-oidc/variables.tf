@@ -229,8 +229,9 @@ variable "create_permissions_boundary" {
     provider; strip a boundary from any principal; assume a role or mint an IAM
     user, password or access key; write to Organizations or account settings;
     disable CloudTrail, GuardDuty, Config, Security Hub or Access Analyzer;
-    change SES receiving; touch what protected_resources_parameter names. It
-    does not cap the roles the session creates, so it is a guard against direct
+    change SES receiving or a domain's registration; create an S3 access point;
+    touch what protected_resources_parameter names, or the parameter. It does
+    not cap the roles the session creates, so it is a guard against direct
     self-modification and long-lived credentials, not containment of a job that
     sets out to escape it (one CreateRole trusting the GitHub OIDC provider and
     an AssumeRoleWithWebIdentity step around it); see the boundary section of
@@ -273,8 +274,11 @@ variable "protected_resources_parameter" {
     hosted zone and every change to each distribution, whatever the roles' own
     policies grant. The owner writes it once (docs/operations.md, What the CI roles
     may not touch), so no name is written in this repository, and no plan shows the
-    names. A plan fails while the parameter is missing, is a SecureString, or holds
-    anything else. Empty (the default) reads no parameter. Needs
+    names. The boundary also denies every write, delete, label and tag of the
+    parameter itself. A plan fails while the parameter is missing, is a
+    SecureString, or holds anything else. Empty (the default) reads no
+    parameter, and the plan warns, as it does when the parameter names nothing:
+    both are right only where the account holds nothing else. Needs
     create_permissions_boundary, since the denies live in that boundary.
   EOT
   type        = string

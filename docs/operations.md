@@ -262,7 +262,10 @@ An account can hold more than this platform. The one reused as `workload-develop
 - every S3 action on each bucket the account's parameter names, and on each of its objects;
 - every change to each hosted zone it names: its records, its VPC associations, its DNSSEC and key-signing keys, its tags, and the zone itself;
 - every change to each CloudFront distribution it names, an invalidation and its tags included;
-- in every account, any change to SES receiving: receipt rules, rule sets, the active rule set and receipt filters. No component here manages SES receiving.
+- every write, delete, label and tag of the parameter itself, which would otherwise let a role empty the list and drop these denies at the next apply;
+- in every account, any change to SES receiving: receipt rules, rule sets, the active rule set and receipt filters. No component here manages SES receiving;
+- in every account, creating an S3 access point or setting its policy. A request through an access point is authorized against the access point's ARN, which no bucket deny names, and no component here uses one;
+- in every account, a domain registration's nameserver, contact and transfer changes, and its auth code. A nameserver change repoints the whole domain, and no component here registers one.
 
 Which buckets, zones and distributions those are is the owner's to say, and this repository is public, so the names are in an SSM `String` parameter the owner writes once, and the leaf names the parameter in `protected_resources_parameter`:
 
@@ -278,7 +281,7 @@ aws ssm put-parameter --type String \
   --value '{"s3_buckets": ["<mail bucket>", "<site bucket>"], "hosted_zone_ids": ["<apex zone id>"], "cloudfront_distribution_ids": ["<distribution id>"]}'
 ```
 
-Then apply the leaf locally, as in [Deployment Order](#deployment-order): the denies live in the boundary, and only a local apply changes it. To add or remove a name, rerun the command with `--overwrite` and apply the leaf again. A fork whose account holds nothing else writes empty lists, or drops the input from its leaf.
+Then apply the leaf locally, as in [Deployment Order](#deployment-order): the denies live in the boundary, and only a local apply changes it. A leaf that names no parameter, or a parameter that names nothing, plans and applies with a warning that the boundary protects nothing beside this platform, which is right only where the account holds nothing else. To add or remove a name, rerun the command with `--overwrite` and apply the leaf again. A fork whose account holds nothing else writes empty lists, or drops the input from its leaf.
 
 What refuses a wrong parameter, at plan:
 

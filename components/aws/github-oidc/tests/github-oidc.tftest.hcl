@@ -1245,6 +1245,9 @@ run "administrator_access_with_the_created_boundary" {
     condition     = aws_iam_policy.boundary[0].description == "Permissions boundary on the GitHub Actions deploy and plan roles (github-oidc component)"
     error_message = "the boundary's description is ForceNew and the policy cannot be deleted while both roles use it: changing it plans a destroy-then-create that fails part way (see the comment on aws_iam_policy.boundary)"
   }
+
+  # A boundary with no protected_resources_parameter warns, by design.
+  expect_failures = [check.protected_resources]
 }
 
 run "boundary_allows_what_the_policies_grant_and_denies_the_rest" {
@@ -1287,8 +1290,36 @@ run "boundary_allows_what_the_policies_grant_and_denies_the_rest" {
       "DenyOrganizationAndAccountWrites",
       "DenyDisablingSecurityServices",
       "LeaveInboundMailAlone",
+      "NoS3AccessPoints",
+      "LeaveTheDomainRegistrationAlone",
     ])
-    error_message = "the boundary must carry exactly the ten deny statements main.tf documents, with none of the protected-resource denies while no parameter names any"
+    error_message = "the boundary must carry exactly the twelve deny statements main.tf documents, with none of the protected-resource denies while no parameter names any"
+  }
+
+  # A request through an S3 access point is authorized against the access
+  # point's ARN, which no bucket deny names; and the registrar can repoint a
+  # whole domain. Both are refused in every account.
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
+      if s.Sid == "NoS3AccessPoints" && s.Effect == "Deny" && flatten([s.Resource]) == ["*"] && try(s.Condition, null) == null &&
+      toset(flatten([s.Action])) == toset(["s3:CreateAccessPoint*", "s3:PutAccessPointPolicy*"])
+    ]) == 1
+    error_message = "NoS3AccessPoints must deny creating an S3 access point and setting its policy, unconditionally"
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
+      if s.Sid == "LeaveTheDomainRegistrationAlone" && s.Effect == "Deny" && flatten([s.Resource]) == ["*"] && try(s.Condition, null) == null &&
+      toset(flatten([s.Action])) == toset([
+        "route53domains:RetrieveDomainAuthCode",
+        "route53domains:TransferDomain*",
+        "route53domains:UpdateDomainContact*",
+        "route53domains:UpdateDomainNameservers",
+      ])
+    ]) == 1
+    error_message = "LeaveTheDomainRegistrationAlone must deny nameserver, contact and transfer changes and the auth code, unconditionally"
   }
 
   # Inbound mail, in any account: nothing here manages SES receiving.
@@ -1469,6 +1500,9 @@ run "boundary_allows_what_the_policies_grant_and_denies_the_rest" {
     ])
     error_message = "the boundary must not deny iam:CreateRole or iam:PassRole: the development deploy creates roles in a dozen components, most with no boundary input"
   }
+
+  # A boundary with no protected_resources_parameter warns, by design.
+  expect_failures = [check.protected_resources]
 }
 
 run "boundary_protects_only_the_roles_this_leaf_creates" {
@@ -1486,6 +1520,9 @@ run "boundary_protects_only_the_roles_this_leaf_creates" {
     ]) == 1
     error_message = "a leaf without a plan role must name only its deploy role in ProtectTheseCiRoles"
   }
+
+  # A boundary with no protected_resources_parameter warns, by design.
+  expect_failures = [check.protected_resources]
 }
 
 run "administrator_access_under_a_supplied_boundary_accepted" {
@@ -1540,6 +1577,9 @@ run "ecr_public_pull_role_carries_the_created_boundary" {
     condition     = aws_iam_role.ecr_public_pull[0].permissions_boundary == "arn:aws:iam::123456789012:policy/github-actions-boundary"
     error_message = "the ECR Public pull role must carry the boundary this component creates, as the deploy and plan roles do"
   }
+
+  # A boundary with no protected_resources_parameter warns, by design.
+  expect_failures = [check.protected_resources]
 }
 
 run "ecr_public_pull_leaf_carries_the_supplied_boundary" {
@@ -1728,6 +1768,23 @@ run "the_boundary_leaves_the_owners_resources_alone" {
     error_message = "LeaveTheProtectedDistributionsAlone must deny every change verb on each named distribution, unconditionally"
   }
 
+  # The list itself: rewriting it would drop the denies above at the next apply.
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
+      if s.Sid == "LeaveTheProtectedListAlone" && s.Effect == "Deny" && try(s.Condition, null) == null &&
+      flatten([s.Resource]) == ["arn:aws:ssm:*:123456789012:parameter/eks-agent-platform/development/ci/protected_resources"] &&
+      toset(flatten([s.Action])) == toset([
+        "ssm:AddTagsToResource",
+        "ssm:DeleteParameter",
+        "ssm:DeleteParameters",
+        "ssm:LabelParameterVersion",
+        "ssm:PutParameter",
+      ])
+    ]) == 1
+    error_message = "LeaveTheProtectedListAlone must deny every write, delete, label and tag of the parameter itself, unconditionally"
+  }
+
   # The Allow is untouched: AdministratorAccess stays the deploy role's grant
   # everywhere else.
   assert {
@@ -1740,8 +1797,9 @@ run "the_boundary_leaves_the_owners_resources_alone" {
 }
 
 # An account that holds nothing else names empty lists, and the boundary gains no
-# statement: IAM refuses a statement with no resource.
-run "empty_lists_add_no_statement" {
+# statement for them (IAM refuses a statement with no resource). That is intended,
+# and the plan says so: the check warns rather than skipping in silence.
+run "empty_lists_add_no_statement_and_warn_by_design" {
   command = plan
 
   variables {
@@ -1760,12 +1818,34 @@ run "empty_lists_add_no_statement" {
   }
 
   assert {
+    condition = [
+      for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s.Sid
+      if startswith(s.Sid, "LeaveTheProtected")
+    ] == ["LeaveTheProtectedListAlone"]
+    error_message = "empty lists must add no protected-resource statement, and the parameter itself must stay protected"
+  }
+
+  expect_failures = [check.protected_resources]
+}
+
+# A boundary with no parameter protects nothing beside this platform. Intended
+# where the account holds nothing else, and said on the plan.
+run "no_parameter_adds_no_statement_and_warns_by_design" {
+  command = plan
+
+  variables {
+    create_permissions_boundary = true
+  }
+
+  assert {
     condition = length([
       for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
       if startswith(s.Sid, "LeaveTheProtected")
     ]) == 0
-    error_message = "empty lists must add no protected-resource statement"
+    error_message = "no parameter must add no protected-resource statement"
   }
+
+  expect_failures = [check.protected_resources]
 }
 
 run "a_secure_string_parameter_is_refused" {

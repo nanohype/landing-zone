@@ -101,9 +101,10 @@ locals {
 #      does), and AdministratorAccess reaches both. Every S3 action, and every
 #      change, is refused on the buckets, hosted zones and CloudFront
 #      distributions protected_resources_parameter names; the names are in an
-#      SSM parameter the owner writes, never in this repository. SES receiving
-#      (receipt rules, rule sets, receipt filters) is refused in every account,
-#      because no component here manages it.
+#      SSM parameter the owner writes, never in this repository, and the
+#      parameter itself is refused too. In every account, SES receiving (receipt
+#      rules, rule sets, receipt filters), S3 access points and the domain's
+#      registration are refused, because no component here manages any of them.
 #
 # WHAT IT IS NOT: containment of a job that sets out to escape it. Role creation
 # is not capped (below), so a job holding this role can create a role with
@@ -480,6 +481,26 @@ data "aws_iam_policy_document" "boundary" {
     }
   }
 
+  # The list itself. Whoever can rewrite protected_resources_parameter can empty
+  # it, and the next apply drops the denies above behind a (sensitive value)
+  # diff, so no role this leaf creates writes, deletes, relabels or retags it.
+  # The path names it; its region is left open.
+  dynamic "statement" {
+    for_each = var.protected_resources_parameter != "" ? [1] : []
+    content {
+      sid    = "LeaveTheProtectedListAlone"
+      effect = "Deny"
+      actions = [
+        "ssm:AddTagsToResource",
+        "ssm:DeleteParameter",
+        "ssm:DeleteParameters",
+        "ssm:LabelParameterVersion",
+        "ssm:PutParameter",
+      ]
+      resources = ["arn:${local.boundary_partition}:ssm:*:${local.boundary_account}:parameter${var.protected_resources_parameter}"]
+    }
+  }
+
   # Inbound mail, in any account: nothing here manages SES receiving, so no role
   # this leaf creates changes a receipt rule, a rule set or a receipt filter.
   statement {
@@ -499,6 +520,49 @@ data "aws_iam_policy_document" "boundary" {
       "ses:UpdateReceiptRule",
     ]
     resources = ["*"]
+  }
+
+  # An S3 access point is a second way into a bucket: a request through one is
+  # authorized against the access point's ARN, which the bucket denies above do
+  # not name. No component here uses one, so in any account no role this leaf
+  # creates makes one or sets its policy.
+  statement {
+    sid       = "NoS3AccessPoints"
+    effect    = "Deny"
+    actions   = ["s3:CreateAccessPoint*", "s3:PutAccessPointPolicy*"]
+    resources = ["*"]
+  }
+
+  # The domain's registration, in any account. A nameserver change at the
+  # registrar repoints the whole domain, its site and mail included, as surely
+  # as a change to its zone, and a transfer or an auth code moves it out of the
+  # account. These actions take no resource ARN, and no component here
+  # registers a domain.
+  statement {
+    sid    = "LeaveTheDomainRegistrationAlone"
+    effect = "Deny"
+    actions = [
+      "route53domains:RetrieveDomainAuthCode",
+      "route53domains:TransferDomain*",
+      "route53domains:UpdateDomainContact*",
+      "route53domains:UpdateDomainNameservers",
+    ]
+    resources = ["*"]
+  }
+}
+
+# Said on every plan rather than skipped in silence: a boundary that protects
+# nothing beside this platform is right only where the account holds nothing
+# else. A failed check warns; it does not stop the plan.
+check "protected_resources" {
+  assert {
+    condition     = !var.create_permissions_boundary || var.protected_resources_parameter != ""
+    error_message = "No protected_resources_parameter is named, so the boundary denies the CI roles nothing the account holds beside this platform. That is intended only where the account holds nothing else (docs/operations.md, What the CI roles may not touch)."
+  }
+
+  assert {
+    condition     = var.protected_resources_parameter == "" || nonsensitive(length(local.protected_bucket_arns) + length(local.protected_zone_arns) + length(local.protected_distribution_arns) > 0)
+    error_message = "${var.protected_resources_parameter} names no bucket, hosted zone or distribution, so the boundary protects nothing the account holds beside this platform. That is intended only where the account holds nothing else."
   }
 }
 
