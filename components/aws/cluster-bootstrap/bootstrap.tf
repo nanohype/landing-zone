@@ -123,9 +123,14 @@ resource "kubectl_manifest" "disable_aws_node" {
 # We run an in-cluster Job (kubectl image) that, after Cilium reports Ready,
 # `rollout restart`s the affected workloads (CoreDNS first, then EBS CSI and the
 # CSI snapshot controller) so they're recreated against the new datapath.
-# Idempotent: on a subsequent apply where Cilium is unchanged the resource is a
-# no-op (the Job name embeds a hash of the Cilium release ID, so it only re-runs
-# when Cilium itself changes).
+#
+# It runs once per cluster. Its name is the same on every apply: helm_release's
+# id is the release name, so the hash in the name never changes. And the
+# finished Job is kept rather than expired. The kubernetes provider drops a Job
+# it can no longer find from state, so one the TTL controller deleted would be
+# created again by the next apply, restarting every workload below once more,
+# and every drift plan in between would report the create. A change to the
+# Job's pod template replaces it, and so runs it once more.
 ################################################################################
 
 resource "kubernetes_service_account_v1" "bootstrap_reconciler" {
@@ -173,16 +178,16 @@ resource "kubernetes_cluster_role_binding_v1" "bootstrap_reconciler" {
 
 resource "kubernetes_job_v1" "restart_pre_cilium_addons" {
   metadata {
-    # Name suffix is a stable hash of the cilium release id. Re-running this
-    # workspace when cilium hasn't changed produces the same name → terraform
-    # treats it as already-applied and skips re-creation.
+    # The suffix hashes helm_release.cilium.id, which is the release name, so it
+    # is the same on every cluster and for every Cilium version.
     name      = "restart-pre-cilium-addons-${substr(sha1(helm_release.cilium.id), 0, 10)}"
     namespace = "kube-system"
   }
 
   spec {
-    backoff_limit              = 3
-    ttl_seconds_after_finished = 3600 # auto-cleanup an hour after completion
+    backoff_limit = 3
+    # No ttl_seconds_after_finished: a Job the TTL controller deletes runs again
+    # at the next apply (see above).
 
     template {
       metadata {

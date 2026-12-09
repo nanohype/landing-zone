@@ -374,6 +374,20 @@ run "hubble_certificates_are_issued_in_the_cluster" {
   }
 }
 
+# ── The Cilium reconciler Job runs once per cluster. ──
+# The kubernetes provider drops a Job it can no longer find from state. With a
+# TTL, the TTL controller deleted the finished Job an hour after it ran, and the
+# next apply created it again: CoreDNS and the EBS CSI driver restarted on every
+# apply more than an hour after the last, and every drift plan reported a create.
+run "the_reconciler_job_is_kept_after_it_finishes" {
+  command = plan
+
+  assert {
+    condition     = kubernetes_job_v1.restart_pre_cilium_addons.spec[0].ttl_seconds_after_finished == null
+    error_message = "the reconciler Job must set no ttl_seconds_after_finished: once the TTL controller deletes it, the provider drops it from state and the next apply runs every restart again"
+  }
+}
+
 # ── tenants repo as an HTTPS URL: the same repository and owner as the SSH form. ──
 run "tenants_repo_https_url_names_the_same_repository" {
   command = plan
