@@ -126,12 +126,14 @@ locals {
 # section 1, states the residual until then.
 ################################################################################
 
+# Read when the boundary builds ARNs in this account, or when the plan role's
+# object-read deny names this account's state bucket.
 data "aws_caller_identity" "current" {
-  count = var.create_permissions_boundary ? 1 : 0
+  count = var.create_permissions_boundary || var.create_plan_role ? 1 : 0
 }
 
 data "aws_partition" "current" {
-  count = var.create_permissions_boundary ? 1 : 0
+  count = var.create_permissions_boundary || var.create_plan_role ? 1 : 0
 }
 
 locals {
@@ -463,6 +465,7 @@ resource "aws_iam_role_policy_attachment" "deploy" {
 # that can run `terragrunt plan` can already read state by construction — plan
 # reads state — so this is a property of letting CI plan at all, not a defect in
 # this role. It is written down here so the next reader does not discover it.
+# What it no longer reads is any other S3 object (plan_object_reads, below).
 ################################################################################
 
 locals {
@@ -512,6 +515,41 @@ resource "aws_iam_role_policy_attachment" "plan" {
   for_each   = var.create_plan_role ? toset(var.plan_managed_policy_arns) : toset([])
   role       = aws_iam_role.plan[0].name
   policy_arn = each.value
+}
+
+# The plan role reads no S3 object but state.
+#
+# ReadOnlyAccess grants s3:GetObject* on every bucket the account holds, and an
+# account can hold buckets that have nothing to do with this platform: its
+# owner's mail, a site, anything else kept there. A plan reads no object but
+# state: nothing under components/, modules/ or fleet/ manages or reads an S3
+# object, and the plan jobs in ci.yml and drift.yml run with -lock=false, so they
+# write no lock object either. So this denies every object read but those in
+# this account's state bucket, which root.hcl names <account>-<region>-tfstate,
+# whatever bucket holds the object and whatever that bucket's policy allows.
+# The bucket's name is built from this account at apply, so none is written
+# here. A component that comes to manage or read an object outside the state
+# bucket fails its plan on this deny, and has to widen it.
+data "aws_region" "current" {
+  count = var.create_plan_role ? 1 : 0
+}
+
+data "aws_iam_policy_document" "plan_object_reads" {
+  count = var.create_plan_role ? 1 : 0
+
+  statement {
+    sid           = "ReadNoObjectButState"
+    effect        = "Deny"
+    actions       = ["s3:GetObject*"]
+    not_resources = ["arn:${data.aws_partition.current[0].partition}:s3:::${data.aws_caller_identity.current[0].account_id}-${data.aws_region.current[0].region}-tfstate/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "plan_object_reads" {
+  count  = var.create_plan_role ? 1 : 0
+  name   = "read-no-object-but-state"
+  role   = aws_iam_role.plan[0].name
+  policy = data.aws_iam_policy_document.plan_object_reads[0].json
 }
 
 ################################################################################
