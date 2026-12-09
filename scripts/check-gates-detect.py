@@ -697,6 +697,21 @@ def mutations() -> list[Mutation]:
             marker=token("check-management-unapplied.py"),
         ),
         Mutation(
+            "check-moved-blocks.py",
+            "a recorded moved block is deleted, so a state holding the old address "
+            "plans its destroy",
+            # The real shape: the block removed once the rename has merged, as if
+            # every state had already moved, with a comment where it stood.
+            lambda t: _edit(
+                t,
+                "components/aws/cluster-bootstrap/argocd-projects.tf",
+                "moved {\n  from = kubectl_manifest.platform_project\n"
+                '  to   = kubectl_manifest.argocd_project["platform"]\n}\n',
+                "# " + token("check-moved-blocks.py") + "\n",
+            ),
+            marker=token("check-moved-blocks.py"),
+        ),
+        Mutation(
             "no-placeholders.sh",
             "a placeholder sentinel survives into deploy config",
             lambda t: _append(

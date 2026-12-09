@@ -49,6 +49,8 @@ module "cluster_bootstrap" {
   gitops_repo_url       = var.gitops_repo_url
   gitops_repo_branch    = var.gitops_repo_branch
 
+  argocd_sync_impersonation_enabled = var.argocd_sync_impersonation_enabled
+
   # No depends_on: this is a legacy module (it declares its own k8s/helm providers),
   # which tofu forbids depends_on/count/for_each on. It's also unnecessary — the
   # bootstrap annotates the *deterministically-named* operator role rather than

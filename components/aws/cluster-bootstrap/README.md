@@ -15,6 +15,32 @@ Because the seeds share the agent-platform switch and have no recovery window, a
 
 On a vended cluster the bootstrap Workspace runs as the fleet-vend or eks-fleet-crossplane role, so `fleet-vend` and `fleet-hub` grant each role, and admit in each boundary, exactly the calls the provider makes over a seed's life, on these secrets alone.
 
+## Argo CD projects and their sync identities
+
+Every AppProject this component declares names the ServiceAccount Argo CD syncs as, for every destination it allows (`argocd-projects.tf`):
+
+| Project | Destinations | Syncs as |
+|---|---|---|
+| `platform` | `tenants-*`, listed first so it wins | `argocd-sync` in the tenant's own namespace, the identity the eks-agent-platform operator writes there |
+| `platform` | every other namespace | `argocd:argocd-platform-sync`, bound to cluster-admin, as the catalog's own RBAC requires |
+| `app-of-apps` | `argocd` | `argocd:argocd-app-of-apps-sync`, which writes ApplicationSets and reads their events |
+
+Argo CD ignores these names until `argocd_sync_impersonation_enabled` turns sync impersonation on. It defaults to off, because it covers every Application in the cluster. Turning it on also grants argocd-server `impersonate` on these ServiceAccounts, which it needs to show live objects, and the grant exists only while the switch is on. [RB-010](../../../docs/runbooks.md#rb-010-turning-on-argo-cd-sync-impersonation) says when it may go on, and checks its two conditions first:
+- every AppProject an Application syncs through names an identity;
+- the eks-agent-platform operator release carrying EAP #409 has reconciled every Platform.
+
+The switch and eks-gitops' tenant admission rules close different holes, so neither waits for the other:
+- **The switch** closes two holes: a tenant granting itself RBAC beyond its tier's `eks-agent-platform-tenant-sync` ClusterRole, and any Application syncing with Argo CD's own rights.
+- **The admission rules** close what RBAC cannot express:
+  - egress policies;
+  - pods under other ServiceAccounts, and ServiceAccount tokens;
+  - RoleBinding subjects;
+  - tampering with the operator's policies;
+  - Envoy Gateway's proxy labels;
+  - the cross-tenant secret store.
+
+  RB-010 checks them as a step of their own.
+
 ## Inputs and outputs
 
 <!-- BEGIN_TF_DOCS -->
@@ -33,6 +59,7 @@ On a vended cluster the bootstrap Workspace runs as the fleet-vend or eks-fleet-
 | argocd\_chart\_version | ArgoCD Helm chart version | `string` | `"10.20.4"` | no |
 | argocd\_repo\_replicas | Number of ArgoCD repo server replicas | `number` | `2` | no |
 | argocd\_server\_replicas | Number of ArgoCD server replicas | `number` | `2` | no |
+| argocd\_sync\_impersonation\_enabled | Argo CD sync impersonation (`application.sync.impersonation.enabled` in argocd-cm),<br/>with enforcement left on. Once on, every sync runs as the ServiceAccount its<br/>AppProject names for the Application's destination, and a sync whose project names<br/>none fails. It covers every Application in the cluster. On, it also grants<br/>argocd-server `impersonate` on those ServiceAccounts, which it needs to show live<br/>objects; off, that grant does not exist. Turn it on once (a) every AppProject an<br/>Application syncs through names an identity (this component's do, the<br/>eks-agent-platform operator's do from the release carrying EAP #409, and any other<br/>project must), and (b) that operator release has reconciled every Platform.<br/>docs/runbooks.md, RB-010, checks both, then turns it on. The switch closes a tenant<br/>granting itself RBAC beyond its tier's eks-agent-platform-tenant-sync ClusterRole,<br/>and any Application syncing with Argo CD's own rights. eks-gitops' tenant admission<br/>rules close what RBAC cannot express, as a separate step RB-010 also checks, and<br/>neither waits for the other. | `bool` | `false` | no |
 | cilium\_operator\_replicas | Number of Cilium operator replicas | `number` | `2` | no |
 | cilium\_version | Cilium Helm chart version. Keep equal to eks-gitops addons-networking. | `string` | `"1.20.5"` | no |
 | enable\_agent\_platform | Label this cluster into the eks-agent-platform operator ApplicationSet, so eks-gitops installs the operator via GitOps using the per-cluster OIDC/role annotations. Set false to install the operator out of band — e.g. the e2e harness builds and helm-installs the operator from a locally-built ECR image until a release is published, and the GitOps install would otherwise race it for ownership of the operator's resources. | `bool` | `true` | no |

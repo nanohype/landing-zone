@@ -459,3 +459,188 @@ run "a_cluster_without_the_agent_platform_gets_no_seeds" {
     error_message = "the seeds and the eks-agent-platform/enabled label share one switch"
   }
 }
+
+# ── Argo CD sync impersonation: every project names its identity ──
+#
+# Once application.sync.impersonation.enabled is on, a sync whose AppProject names no
+# ServiceAccount for its destination fails, in every project in the cluster. These
+# runs hold every project this component declares to an identity for every
+# destination it allows, while the switch is still off, so turning it on cannot
+# strand the platform's own Applications.
+
+run "every_argocd_project_names_an_identity_for_each_destination" {
+  command = plan
+
+  assert {
+    condition = length(kubectl_manifest.argocd_project) > 0 && alltrue([
+      for name, m in kubectl_manifest.argocd_project :
+      length(try(yamldecode(m.yaml_body).spec.destinationServiceAccounts, [])) > 0
+    ])
+    error_message = "An AppProject this component declares names no destinationServiceAccounts. With sync impersonation on and enforced, every Application in it fails to sync."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for name, m in kubectl_manifest.argocd_project : [
+        for d in yamldecode(m.yaml_body).spec.destinations : anytrue([
+          for e in try(yamldecode(m.yaml_body).spec.destinationServiceAccounts, []) :
+          e.server == d.server && (e.namespace == "*" || e.namespace == d.namespace)
+        ])
+      ]
+    ]))
+    error_message = "An AppProject allows a destination that none of its destinationServiceAccounts covers, so a sync there fails once impersonation is on."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for name, m in kubectl_manifest.argocd_project : [
+        for e in try(yamldecode(m.yaml_body).spec.destinationServiceAccounts, []) :
+        trimspace(e.defaultServiceAccount) != "" && length(regexall("[!*\\[\\]{}\\\\/ ]", e.defaultServiceAccount)) == 0
+      ]
+    ]))
+    error_message = "A destinationServiceAccounts entry names an empty ServiceAccount, or one with a character Argo CD refuses (!*[]{}\\/ or a space)."
+  }
+}
+
+# A tenant's Application in the shared platform project syncs as its own Platform's
+# identity. Argo CD takes the first matching entry, so tenants-* comes first, and it
+# names the operator's ServiceAccount without a namespace, so it resolves in the
+# tenant's own. The add-ons' catch-all comes after it, written <namespace>:<name>, so
+# it resolves to this component's ServiceAccount for any destination, an empty one
+# included.
+run "the_platform_project_syncs_tenants_as_their_own_identity" {
+  command = plan
+
+  assert {
+    condition = (
+      yamldecode(kubectl_manifest.argocd_project["platform"].yaml_body).spec.destinationServiceAccounts[0].namespace == "tenants-*" &&
+      yamldecode(kubectl_manifest.argocd_project["platform"].yaml_body).spec.destinationServiceAccounts[0].defaultServiceAccount == "argocd-sync"
+    )
+    error_message = "The platform project's first entry must map tenants-* to argocd-sync, the operator's identity in each tenant namespace. Behind the catch-all, or written with a namespace, a tenant's Application would sync as the platform's identity."
+  }
+
+  assert {
+    condition = (
+      length(yamldecode(kubectl_manifest.argocd_project["platform"].yaml_body).spec.destinationServiceAccounts) == 2 &&
+      yamldecode(kubectl_manifest.argocd_project["platform"].yaml_body).spec.destinationServiceAccounts[1].namespace == "*" &&
+      yamldecode(kubectl_manifest.argocd_project["platform"].yaml_body).spec.destinationServiceAccounts[1].defaultServiceAccount == "${kubernetes_service_account_v1.argocd_platform_sync.metadata[0].namespace}:${kubernetes_service_account_v1.argocd_platform_sync.metadata[0].name}"
+    )
+    error_message = "The platform project's last entry must be the catch-all, namespace *, naming this component's argocd-platform-sync ServiceAccount with its namespace."
+  }
+
+  assert {
+    condition = (
+      kubernetes_cluster_role_binding_v1.argocd_platform_sync.subject[0].name == kubernetes_service_account_v1.argocd_platform_sync.metadata[0].name &&
+      kubernetes_cluster_role_binding_v1.argocd_platform_sync.subject[0].namespace == kubernetes_service_account_v1.argocd_platform_sync.metadata[0].namespace
+    )
+    error_message = "argocd-platform-sync must be bound: an identity with no grants fails every add-on's sync once impersonation is on."
+  }
+}
+
+# app-of-apps syncs through a project this component declares, never Argo CD's own
+# default project, which names no identity and admits anything. Its project admits
+# ApplicationSets alone, from the gitops repository, and its identity holds no
+# wildcard.
+run "every_application_syncs_through_a_declared_project" {
+  command = plan
+
+  assert {
+    condition     = contains(keys(kubectl_manifest.argocd_project), yamldecode(kubectl_manifest.app_of_apps.yaml_body).spec.project)
+    error_message = "app-of-apps syncs through a project this component does not declare, so nothing here holds it to an identity."
+  }
+
+  assert {
+    condition = (
+      yamldecode(kubectl_manifest.argocd_project["app-of-apps"].yaml_body).spec.sourceRepos == [var.gitops_repo_url] &&
+      length(yamldecode(kubectl_manifest.argocd_project["app-of-apps"].yaml_body).spec.clusterResourceWhitelist) == 0 &&
+      yamldecode(kubectl_manifest.argocd_project["app-of-apps"].yaml_body).spec.namespaceResourceWhitelist == [{ group = "argoproj.io", kind = "ApplicationSet" }]
+    )
+    error_message = "The app-of-apps project must admit ApplicationSets alone, from the gitops repository, and no cluster-scoped kind."
+  }
+
+  assert {
+    condition = alltrue([
+      for r in kubernetes_role_v1.argocd_app_of_apps_sync.rule :
+      !contains(r.verbs, "*") && !contains(r.resources, "*") && !contains(r.api_groups, "*")
+    ])
+    error_message = "app-of-apps' identity holds a wildcard; it writes ApplicationSets and reads their events, and nothing more."
+  }
+}
+
+# argocd-server reads live objects as the sync identity once the switch is on, so it
+# may impersonate exactly the identities the projects name: one a project adds without
+# this grant breaks the UI's views of its Applications, and one granted here that no
+# project names is a right nothing uses.
+run "argocd_server_may_impersonate_only_the_sync_identities" {
+  command = plan
+
+  variables {
+    argocd_sync_impersonation_enabled = true
+  }
+
+  assert {
+    condition = (
+      length(kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].rule) == 1 &&
+      kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].rule[0].verbs == tolist(["impersonate"]) &&
+      kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].rule[0].resources == tolist(["serviceaccounts"]) &&
+      toset(kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].rule[0].resource_names) == toset(flatten([
+        for name, m in kubectl_manifest.argocd_project : [
+          for e in yamldecode(m.yaml_body).spec.destinationServiceAccounts :
+          element(split(":", e.defaultServiceAccount), length(split(":", e.defaultServiceAccount)) - 1)
+        ]
+      ]))
+    )
+    error_message = "argocd-server's impersonate grant must name exactly the ServiceAccounts the projects name, and grant nothing else."
+  }
+}
+
+# The switch ships off, and enforcement is written out on. Off, argocd-server holds
+# no impersonate grant: nothing impersonates, so the grant would be a right nothing
+# uses.
+run "sync_impersonation_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = yamldecode(helm_release.argocd.values[0]).configs.cm["application.sync.impersonation.enabled"] == "false"
+    error_message = "Sync impersonation must default to off: it covers every Application in the cluster, and turns on only by docs/runbooks.md, RB-010."
+  }
+
+  assert {
+    condition     = yamldecode(helm_release.argocd.values[0]).configs.cm["application.sync.impersonation.enforced"] == "true"
+    error_message = "Enforcement must stay on, so a project with no matching identity fails its sync instead of falling back to the controller's rights."
+  }
+
+  assert {
+    condition = (
+      length(kubernetes_cluster_role_v1.argocd_server_sync_impersonation) == 0 &&
+      length(kubernetes_cluster_role_binding_v1.argocd_server_sync_impersonation) == 0
+    )
+    error_message = "argocd-server's impersonate grant must not exist while the switch is off."
+  }
+}
+
+run "sync_impersonation_turns_on_enforced" {
+  command = plan
+
+  variables {
+    argocd_sync_impersonation_enabled = true
+  }
+
+  assert {
+    condition = (
+      yamldecode(helm_release.argocd.values[0]).configs.cm["application.sync.impersonation.enabled"] == "true" &&
+      yamldecode(helm_release.argocd.values[0]).configs.cm["application.sync.impersonation.enforced"] == "true"
+    )
+    error_message = "argocd_sync_impersonation_enabled = true must turn impersonation on, with enforcement on."
+  }
+
+  assert {
+    condition = (
+      length(kubernetes_cluster_role_v1.argocd_server_sync_impersonation) == 1 &&
+      kubernetes_cluster_role_binding_v1.argocd_server_sync_impersonation[0].role_ref[0].name == kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].metadata[0].name &&
+      kubernetes_cluster_role_binding_v1.argocd_server_sync_impersonation[0].subject[0].name == "argocd-server" &&
+      kubernetes_cluster_role_binding_v1.argocd_server_sync_impersonation[0].subject[0].namespace == "argocd"
+    )
+    error_message = "With the switch on, argocd-server (argocd/argocd-server) must be bound to its impersonate grant, or every live view fails."
+  }
+}

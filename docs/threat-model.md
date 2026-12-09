@@ -16,6 +16,8 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
                               │
                               ├─► EKS control plane (public? IP-allowlisted)
                               │       │
+                              │       ├─► Argo CD syncs ◄── GitOps repos
+                              │       │
                               │       └─► workloads ──Pod Identity/IRSA──► AWS APIs
                               │
                               ├─► org guardrails (SCPs) ── management account
@@ -371,7 +373,65 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
   (`org-identity`) provides least-privilege permission sets rather than shared
   admin.
 
-## 7. Denial of service
+## 7. GitOps sync  (`cluster-bootstrap`: Argo CD's projects and their identities)
+
+- **Elevation of privilege** — an Application writing beyond its owner's rights.
+  Argo CD syncs every Application with its application controller's own rights,
+  `*` on `*`. Whatever reaches an Application's source can write any object in the
+  cluster, cluster-scoped ones included, so a tenant can bind itself `edit` or
+  `admin`. Mitigated by sync impersonation (`argocd_sync_impersonation_enabled`): a
+  sync then runs as the ServiceAccount its AppProject names for the destination,
+  and Kubernetes holds whatever it writes within that identity's grants. Every
+  AppProject `cluster-bootstrap` declares names one for every destination it
+  allows (`argocd-projects.tf`, held by the component's tests). The `platform`
+  project syncs `tenants-*` as the operator's per-Platform `argocd-sync`, which is
+  bound to its tier's `eks-agent-platform-tenant-sync` ClusterRole. **The switch
+  ships off, and until `docs/runbooks.md`, RB-010, turns it on, this threat is
+  unmitigated.** RB-010 turns it on once two things hold:
+  - every project an Application syncs through names an identity, since with
+    enforcement on a project that names none stops syncing;
+  - the eks-agent-platform operator release carrying EAP #409 has reconciled every
+    Platform.
+
+  In force from the first apply, switch or not: app-of-apps syncs through a
+  project of its own, which admits ApplicationSets alone, from the gitops
+  repository, into Argo CD's namespace.
+- **Elevation of privilege within a tenant's grants** — what RBAC cannot express.
+  The switch holds a tenant's sync to what `eks-agent-platform-tenant-sync` grants
+  in its namespace, and RBAC cannot narrow a grant by what an object says.
+  eks-gitops' tenant admission rules close what is left. They are specified in
+  eks-agent-platform's ADR 0003, under Planned hardening, which RB-010's check
+  probes rather than restates:
+  - egress policies;
+  - pods under other ServiceAccounts, and ServiceAccount tokens;
+  - RoleBinding subjects;
+  - tampering with the operator's policies;
+  - Envoy Gateway's proxy labels;
+  - the cross-tenant secret store.
+
+  **Until eks-gitops ships them, those holes are open, whether the switch is on or
+  off.** They are a step of their own, which RB-010 checks with server-side dry
+  runs. Neither waits for the other: the switch closes holes the rules cannot,
+  and the rules close holes the switch cannot.
+- **Residual** — the add-ons sync as `argocd-platform-sync`, which is
+  cluster-admin: the catalog's charts grant cluster-wide rights to their own
+  controllers (Velero's binds cluster-admin), and Kubernetes lets an identity grant
+  only what it holds.
+  - **argocd-server.** While the switch is on, argocd-server may impersonate the
+    add-ons' identity, as it must to show live objects. The chart's own grant to
+    argocd-server already reaches as far: patch on every resource lets it patch any
+    workload, the application controller's included.
+  - **portal-tenants.** eks-gitops' `portal-tenants` names no destination namespace,
+    so it syncs through the `platform` project's catch-all as `argocd-platform-sync`.
+    Whatever is committed to the tenants repository is applied as cluster-admin,
+    switch on or off. Argo CD holds only a read-only deploy key on that repository
+    (`portal-integration.tf`). What can write it is the portal's commit path, and
+    anyone the repository's own GitHub permissions let push.
+  - **Not built.** A project of its own for `portal-tenants`, admitting only the
+    kinds the portal commits (Platform, BudgetPolicy, Tenant and the agent-plane
+    CRs) and syncing as an identity that holds only those, would narrow this.
+
+## 8. Denial of service
 
 - **Cluster** — system nodes hitting DiskPressure mid-converge (a real past
   incident). Mitigated: `system_node_disk_size` sizes the Bottlerocket data volume

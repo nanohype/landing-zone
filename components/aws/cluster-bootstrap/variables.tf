@@ -132,6 +132,27 @@ variable "argocd_chart_version" {
   default     = "10.20.4" # helm-chart argo-cd https://argoproj.github.io/argo-helm
 }
 
+variable "argocd_sync_impersonation_enabled" {
+  description = <<-EOT
+    Argo CD sync impersonation (`application.sync.impersonation.enabled` in argocd-cm),
+    with enforcement left on. Once on, every sync runs as the ServiceAccount its
+    AppProject names for the Application's destination, and a sync whose project names
+    none fails. It covers every Application in the cluster. On, it also grants
+    argocd-server `impersonate` on those ServiceAccounts, which it needs to show live
+    objects; off, that grant does not exist. Turn it on once (a) every AppProject an
+    Application syncs through names an identity (this component's do, the
+    eks-agent-platform operator's do from the release carrying EAP #409, and any other
+    project must), and (b) that operator release has reconciled every Platform.
+    docs/runbooks.md, RB-010, checks both, then turns it on. The switch closes a tenant
+    granting itself RBAC beyond its tier's eks-agent-platform-tenant-sync ClusterRole,
+    and any Application syncing with Argo CD's own rights. eks-gitops' tenant admission
+    rules close what RBAC cannot express, as a separate step RB-010 also checks, and
+    neither waits for the other.
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "argocd_server_replicas" {
   description = "Number of ArgoCD server replicas"
   type        = number

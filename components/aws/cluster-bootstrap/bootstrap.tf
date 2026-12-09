@@ -324,6 +324,14 @@ resource "helm_release" "argocd" {
         # Healthy, which is correct: a config object with no controller has nothing to be
         # unhealthy about. The right check for a CR is "does a controller own this", not
         # "is it one of ours".
+
+        # Sync impersonation: off until var.argocd_sync_impersonation_enabled turns it
+        # on (docs/runbooks.md, RB-010). Enforcement is written out rather than left to
+        # Argo CD's default, which is also on: with it, a sync whose project names no
+        # identity for its destination fails instead of running with the controller's
+        # own rights, which is the isolation the switch exists for.
+        "application.sync.impersonation.enabled"  = tostring(var.argocd_sync_impersonation_enabled)
+        "application.sync.impersonation.enforced" = "true"
       }
 
       # repo-server refuses to generate manifests for a directory source whose
@@ -383,7 +391,14 @@ resource "helm_release" "argocd" {
   # daemonset/cilium` and then restarts the workloads that pre-date cilium. Ordering
   # ArgoCD after it means ArgoCD starts on a converged datapath and never needs the
   # remediation. Fix the ordering, don't add ArgoCD to the restart list.
-  depends_on = [kubernetes_job_v1.restart_pre_cilium_addons]
+  #
+  # And after argocd-server's impersonate grant, which exists only while sync
+  # impersonation is on (argocd-projects.tf): argocd-cm turns impersonation on only
+  # once the server may impersonate, and off before the grant goes.
+  depends_on = [
+    kubernetes_job_v1.restart_pre_cilium_addons,
+    kubernetes_cluster_role_binding_v1.argocd_server_sync_impersonation,
+  ]
 }
 
 ################################################################################
@@ -562,35 +577,6 @@ resource "kubernetes_config_map_v1" "network_config" {
 }
 
 ################################################################################
-# ArgoCD Platform AppProject
-################################################################################
-
-resource "kubectl_manifest" "platform_project" {
-  yaml_body = yamlencode({
-    apiVersion = "argoproj.io/v1alpha1"
-    kind       = "AppProject"
-    metadata = {
-      name      = "platform"
-      namespace = "argocd"
-    }
-    spec = {
-      description = "Platform infrastructure addons"
-      sourceRepos = ["*"]
-      destinations = [{
-        server    = "https://kubernetes.default.svc"
-        namespace = "*"
-      }]
-      clusterResourceWhitelist = [{
-        group = "*"
-        kind  = "*"
-      }]
-    }
-  })
-
-  depends_on = [helm_release.argocd]
-}
-
-################################################################################
 # App-of-Apps Bootstrap Application
 ################################################################################
 
@@ -603,7 +589,8 @@ resource "kubectl_manifest" "app_of_apps" {
       namespace = "argocd"
     }
     spec = {
-      project = "default"
+      # Its own project, which names the identity it syncs as (argocd-projects.tf).
+      project = "app-of-apps"
       source = {
         repoURL        = var.gitops_repo_url
         targetRevision = var.gitops_repo_branch
@@ -622,5 +609,5 @@ resource "kubectl_manifest" "app_of_apps" {
     }
   })
 
-  depends_on = [kubernetes_secret_v1.argocd_cluster]
+  depends_on = [kubernetes_secret_v1.argocd_cluster, kubectl_manifest.argocd_project]
 }
