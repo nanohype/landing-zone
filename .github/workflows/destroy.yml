@@ -280,6 +280,35 @@ jobs:
           fi
           echo "The assumed credential is in DEPLOY_ACCOUNT_ID's account."
 
+      # A development destroy that takes the cluster down (component all, or the
+      # cluster leaf itself) leaves behind the EBS volumes the cluster's CSI driver
+      # created, and their snapshots: no state holds them. The step after the
+      # Destroy step deletes them by the cluster's tag, so it needs its name,
+      # and this reads it from the cluster leaf's state while the state still holds
+      # it, rather than rebuilding it from inputs. A leaf with no state names no
+      # cluster, and nothing is reaped. Staging is left out: a staging destroy
+      # keeps them for its operator to delete.
+      #
+      # It reads the account id as the Destroy step does, so root.hcl finds the
+      # state bucket; the guard step masked every id and ARN. It carries its own
+      # timeout because terragrunt initialises the leaf first, which downloads
+      # its providers.
+      - name: Read the cluster's name from its state
+        id: cluster
+        if: inputs.environment == 'development' && (inputs.component == 'all' || inputs.component == 'cluster')
+        timeout-minutes: 10
+        working-directory: live/aws/${{ inputs.account }}/${{ inputs.region }}/${{ inputs.environment }}/cluster
+        env:
+          TERRAGRUNT_ACCOUNT_ID: ${{ secrets.DEPLOY_ACCOUNT_ID }}
+          TF_INPUT: "false"
+        run: |
+          if name="$(terragrunt run --non-interactive -- output -raw cluster_name)" && [[ "$name" =~ ^[0-9A-Za-z][0-9A-Za-z_-]{0,99}$ ]]; then
+            echo "name=${name}" >> "$GITHUB_OUTPUT"
+            echo "The destroy takes down the cluster ${name}; its EBS volumes and snapshots are deleted after it."
+          else
+            echo "::notice title=No cluster to reap after the destroy::The cluster leaf's state names no cluster, so no EBS volume or snapshot is deleted after the destroy."
+          fi
+
       - name: Destroy
         working-directory: live/aws/${{ inputs.account }}/${{ inputs.region }}/${{ inputs.environment }}
         # The dispatch input reaches the shell through env, never through ${{ }}
@@ -328,3 +357,25 @@ jobs:
             cd "$COMPONENT"
             terragrunt run --non-interactive -- destroy -input=false -auto-approve
           fi
+
+      # Once the destroy has taken development's cluster down: delete what its EBS
+      # CSI driver created, every available volume and every snapshot tagged
+      # kubernetes.io/cluster/<cluster> = owned, except a snapshot a backup made.
+      #
+      # It runs whether or not the Destroy step failed, because a development
+      # destroy of `all` always fails, by design, at the github-oidc and
+      # ecr-public-pull leaves, after every other unit is gone (the boundary
+      # refuses the deploy role its own roles; docs/operations.md). What decides
+      # whether to reap is whether the cluster is gone, and
+      # scripts/reap-cluster-volumes.py asks EKS that first: while the cluster
+      # exists, as it does after a destroy that stopped short of it, it deletes
+      # nothing and fails. It lists everything before deleting anything, and a
+      # deletion that fails fails the run, naming the volume or snapshot. A
+      # cancelled run reaps nothing.
+      - name: Reap the cluster's EBS volumes and snapshots
+        if: ${{ !cancelled() && steps.cluster.outputs.name != '' }}
+        timeout-minutes: 30
+        env:
+          CLUSTER: ${{ steps.cluster.outputs.name }}
+          REGION: ${{ inputs.region }}
+        run: python3 "$GITHUB_WORKSPACE/scripts/reap-cluster-volumes.py" --cluster "$CLUSTER" --region "$REGION"

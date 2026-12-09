@@ -1066,6 +1066,13 @@ jobs:
       # request rather than the next scheduled drift run.
       - name: Drift redaction self-test
         run: python3 scripts/redact-account-ids.py --self-test
+      # destroy.yml deletes a destroyed development cluster's EBS volumes and
+      # snapshots through scripts/reap-cluster-volumes.py, and scripts/e2e.sh its
+      # own. Its self-test (a stand-in AWS CLI, no account) holds what it deletes
+      # and what it refuses, so an edit that widens either fails the pull request
+      # rather than a destroy.
+      - name: Cluster volume reaper self-test
+        run: python3 scripts/reap-cluster-volumes.py --self-test
       # The other half, drift.yml's logs, is scripts/mask-aws-ids.sh, the mask
       # script every workflow runs; its self-test and where each workflow must
       # call it are held by the workflow-id-masking job.
