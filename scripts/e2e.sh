@@ -80,13 +80,12 @@ clear_lock() {
 reap_cluster_orphans() {
   # EKS control-plane log group (collides with a fresh apply; not billable).
   aws logs delete-log-group --log-group-name "/aws/eks/$CLUSTER/cluster" --region "$REGION" 2>/dev/null || true
-  # CSI-provisioned EBS volumes + their snapshots (loki/tempo/prometheus addons).
-  for v in $(aws ec2 describe-volumes --region "$REGION" --filters "Name=tag-key,Values=kubernetes.io/cluster/$CLUSTER" Name=status,Values=available --query 'Volumes[].VolumeId' --output text 2>/dev/null); do
-    aws ec2 delete-volume --region "$REGION" --volume-id "$v" 2>/dev/null && echo "  reaped EBS volume $v" || true
-  done
-  for s in $(aws ec2 describe-snapshots --region "$REGION" --owner-ids self --filters "Name=tag-key,Values=kubernetes.io/cluster/$CLUSTER" --query 'Snapshots[].SnapshotId' --output text 2>/dev/null); do
-    aws ec2 delete-snapshot --region "$REGION" --snapshot-id "$s" 2>/dev/null && echo "  reaped EBS snapshot $s" || true
-  done
+  # CSI-provisioned EBS volumes + their snapshots (loki/tempo/prometheus addons),
+  # by the same script destroy.yml runs: it refuses while the cluster still
+  # exists, which a failed cluster destroy leaves, and the zero-billable check
+  # below then reports the volumes.
+  python3 "$LZ_DIR/scripts/reap-cluster-volumes.py" --cluster "$CLUSTER" --region "$REGION" ||
+    echo "  the EBS volume and snapshot reap did not finish (above)"
   # Cluster KMS secrets-encryption key — lingers ENABLED (~$1/mo) after destroy;
   # schedule it for deletion (7-day minimum window) + drop the alias.
   local kid
