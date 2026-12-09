@@ -574,12 +574,16 @@ run "every_application_syncs_through_a_declared_project" {
 run "argocd_server_may_impersonate_only_the_sync_identities" {
   command = plan
 
+  variables {
+    argocd_sync_impersonation_enabled = true
+  }
+
   assert {
     condition = (
-      length(kubernetes_cluster_role_v1.argocd_server_sync_impersonation.rule) == 1 &&
-      kubernetes_cluster_role_v1.argocd_server_sync_impersonation.rule[0].verbs == tolist(["impersonate"]) &&
-      kubernetes_cluster_role_v1.argocd_server_sync_impersonation.rule[0].resources == tolist(["serviceaccounts"]) &&
-      toset(kubernetes_cluster_role_v1.argocd_server_sync_impersonation.rule[0].resource_names) == toset(flatten([
+      length(kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].rule) == 1 &&
+      kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].rule[0].verbs == tolist(["impersonate"]) &&
+      kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].rule[0].resources == tolist(["serviceaccounts"]) &&
+      toset(kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].rule[0].resource_names) == toset(flatten([
         for name, m in kubectl_manifest.argocd_project : [
           for e in yamldecode(m.yaml_body).spec.destinationServiceAccounts :
           element(split(":", e.defaultServiceAccount), length(split(":", e.defaultServiceAccount)) - 1)
@@ -590,7 +594,9 @@ run "argocd_server_may_impersonate_only_the_sync_identities" {
   }
 }
 
-# The switch ships off, and enforcement is written out on.
+# The switch ships off, and enforcement is written out on. Off, argocd-server holds
+# no impersonate grant: nothing impersonates, so the grant would be a right nothing
+# uses.
 run "sync_impersonation_is_off_by_default" {
   command = plan
 
@@ -602,6 +608,14 @@ run "sync_impersonation_is_off_by_default" {
   assert {
     condition     = yamldecode(helm_release.argocd.values[0]).configs.cm["application.sync.impersonation.enforced"] == "true"
     error_message = "Enforcement must stay on, so a project with no matching identity fails its sync instead of falling back to the controller's rights."
+  }
+
+  assert {
+    condition = (
+      length(kubernetes_cluster_role_v1.argocd_server_sync_impersonation) == 0 &&
+      length(kubernetes_cluster_role_binding_v1.argocd_server_sync_impersonation) == 0
+    )
+    error_message = "argocd-server's impersonate grant must not exist while the switch is off."
   }
 }
 
@@ -618,5 +632,15 @@ run "sync_impersonation_turns_on_enforced" {
       yamldecode(helm_release.argocd.values[0]).configs.cm["application.sync.impersonation.enforced"] == "true"
     )
     error_message = "argocd_sync_impersonation_enabled = true must turn impersonation on, with enforcement on."
+  }
+
+  assert {
+    condition = (
+      length(kubernetes_cluster_role_v1.argocd_server_sync_impersonation) == 1 &&
+      kubernetes_cluster_role_binding_v1.argocd_server_sync_impersonation[0].role_ref[0].name == kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].metadata[0].name &&
+      kubernetes_cluster_role_binding_v1.argocd_server_sync_impersonation[0].subject[0].name == "argocd-server" &&
+      kubernetes_cluster_role_binding_v1.argocd_server_sync_impersonation[0].subject[0].namespace == "argocd"
+    )
+    error_message = "With the switch on, argocd-server (argocd/argocd-server) must be bound to its impersonate grant, or every live view fails."
   }
 }

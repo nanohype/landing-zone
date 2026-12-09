@@ -72,3 +72,12 @@ github resources are created and no token is needed. The github provider is stil
 configured on every run, so if the provider pod does hold a token (`GITHUB_TOKEN`, or
 a GitHub CLI login), configuring it looks up that token's user and organisation on
 api.github.com, and a failed lookup fails the run.
+
+## Sync impersonation
+
+`argocd_sync_impersonation_enabled` passes through to cluster-bootstrap's input of
+the same name, and defaults to off. A vended cluster turns it on only by
+[RB-010](../../../docs/runbooks.md#rb-010-turning-on-argo-cd-sync-impersonation), once
+its three conditions hold on that cluster. Whatever sets this Workspace's variables
+sets it, so the eks-fleet `Cluster` composition has to patch it before a vended
+cluster can turn it on.

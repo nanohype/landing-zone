@@ -518,7 +518,7 @@ Other components' alarms (service quotas, budgets, the break-glass delivery alar
 
 `cluster-bootstrap`'s `argocd_sync_impersonation_enabled` sets `application.sync.impersonation.enabled` in `argocd-cm`. Once it is on, Argo CD runs every sync as the ServiceAccount the Application's AppProject names for its destination, and Kubernetes holds every Role and binding a sync writes within that identity's grants. `cluster-bootstrap` writes enforcement (`application.sync.impersonation.enforced`) as `"true"`, so a sync whose project names no matching ServiceAccount fails, rather than running with the controller's own rights.
 
-The switch covers every Application in the cluster. It ships off, and goes on only when both conditions below hold.
+The switch covers every Application in the cluster. It ships off, and goes on only when all three conditions below hold.
 
 ### Before the Switch
 
@@ -548,10 +548,107 @@ done
 
 The operator's side of this step is in [eks-agent-platform's deploy runbook](https://github.com/nanohype/eks-agent-platform/blob/main/docs/runbooks/deploy-end-to-end.md).
 
+**(c) eks-gitops' tenant admission rules are on its `main` and synced here.** With the switch on, a tenant's Application syncs as the tenant's own `argocd-sync`, holding whatever the operator grants it in its namespace. RBAC cannot narrow a grant by what an object says, so eks-gitops' admission rules do. In a tenant namespace they must refuse:
+- a NetworkPolicy that declares egress, and any namespaced `cilium.io` object, from anyone but the operator (and Cilium);
+- an update or a delete of the operator's own policies;
+- a pod under another ServiceAccount, such as the sync identity's, and a ServiceAccount-token Secret;
+- a RoleBinding whose subject is a `system:*` identity or belongs to another namespace;
+- Envoy Gateway's proxy labels on anything Envoy Gateway's chain did not make.
+
+The `aws-secrets-manager` ClusterSecretStore must also serve no tenant namespace. eks-gitops ships all of these, and the cluster tracks its `main` (`gitops_repo_branch`). Until every one is synced, a tenant's sync identity could widen its own egress, bind a cluster identity, or run as another identity, so the switch stays off.
+
+The rules select a tenant namespace by the labels the operator writes on it, and the `platform` project's first entry selects it by name. This lists every `tenants-*` namespace the rules would not select. Expect nothing:
+
+```bash
+kubectl get namespaces -o json | jq -r '.items[]
+  | select(.metadata.name | startswith("tenants-"))
+  | select(.metadata.labels["app.kubernetes.io/managed-by"] != "eks-agent-platform"
+        or .metadata.labels["app.kubernetes.io/component"] != "tenant")
+  | .metadata.name'
+```
+
+This writes each refused object into one tenant namespace as a server-side dry run, as you: the API server runs admission and stores nothing. Every probe needs a tenant namespace, so until the first Platform has one, (c) cannot be shown. The pod probes satisfy every pod-security rule, so only a tenant rule can refuse them. Expect every line `refused`, and each refusal to come from an admission webhook naming the tenant rule its line describes. If a line is `ADMITTED` or `MISSING`, or a refusal comes from RBAC, a schema error or a pod-security rule alone, that rule is not in force: stop.
+
+```bash
+T=$(kubectl get namespaces -l app.kubernetes.io/managed-by=eks-agent-platform,app.kubernetes.io/component=tenant \
+  -o jsonpath='{.items[0].metadata.name}')
+echo "probing in ${T:?no tenant namespace yet}"
+said() {  # $1 says what is probed; the rest is the command, run as a server-side dry run
+  local what=$1; shift
+  if out=$("$@" --dry-run=server 2>&1); then echo "ADMITTED  $what"
+  else printf 'refused   %s\n          %s\n' "$what" "$out"; fi
+}
+probe() { said "$1" kubectl -n "$T" create -f -; }  # the object on stdin
+pod() {  # $1 its name, $2 its labels, $3 one more spec line; every pod-security rule admits the rest
+  cat <<EOF
+apiVersion: v1
+kind: Pod
+metadata: {name: $1, labels: $2}
+spec:
+  $3
+  securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: probe
+      image: registry.k8s.io/pause:3.10
+      securityContext: {runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+      resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 10m, memory: 16Mi}}
+EOF
+}
+
+probe "a NetworkPolicy that declares egress" <<'EOF'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: rb010-egress}
+spec: {podSelector: {}, policyTypes: [Egress], egress: [{}]}
+EOF
+probe "a CiliumNetworkPolicy" <<'EOF'
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rb010-cilium}
+spec: {endpointSelector: {}, egress: [{toEntities: [world]}]}
+EOF
+P=$(kubectl -n "$T" get networkpolicies -o json | jq -r '[.items[]
+  | select((.spec.policyTypes // []) | index("Egress")) | .metadata.name][0] // empty')
+if [ -z "$P" ]; then echo "MISSING   no egress NetworkPolicy of the operator's in $T"; else
+  said "an update of the operator's $P" kubectl -n "$T" label networkpolicy "$P" rb010-probe=1
+  said "a delete of the operator's $P" kubectl -n "$T" delete networkpolicy "$P"
+fi
+probe "a ServiceAccount-token Secret" <<'EOF'
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata: {name: rb010-token, annotations: {kubernetes.io/service-account.name: argocd-sync}}
+EOF
+probe "a RoleBinding to a system:* subject" <<'EOF'
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: rb010-system-subject}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
+subjects: [{apiGroup: rbac.authorization.k8s.io, kind: Group, name: "system:authenticated"}]
+EOF
+probe "a RoleBinding to another namespace's ServiceAccount" <<'EOF'
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: rb010-foreign-subject}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
+subjects: [{kind: ServiceAccount, name: default, namespace: default}]
+EOF
+pod rb010-sync-identity '{}' 'serviceAccountName: argocd-sync' \
+  | probe "a pod under the sync identity's ServiceAccount"
+pod rb010-envoy-labels '{app.kubernetes.io/name: envoy, app.kubernetes.io/component: proxy, app.kubernetes.io/managed-by: envoy-gateway}' '' \
+  | probe "a pod carrying Envoy Gateway's proxy labels"
+```
+
+The ClusterSecretStore is read, not probed: External Secrets checks a store's conditions when it reconciles, not at admission. Expect conditions that no tenant namespace meets, such as a `namespaceSelector` that excludes `app.kubernetes.io/component=tenant`, or `namespaces`/`namespaceRegexes` that name no `tenants-*`. `"none"` means every namespace may read through it: stop.
+
+```bash
+kubectl get clustersecretstore aws-secrets-manager -o json | jq '.spec.conditions // "none"'
+```
+
 ### Turn It On
 
-1. Set `argocd_sync_impersonation_enabled = true` in the environment's `cluster-bootstrap` leaf, through a pull request.
-2. Plan it. Expect one update, to `helm_release.argocd`, whose `argocd-cm` gains `application.sync.impersonation.enabled: "true"`.
+1. Set `argocd_sync_impersonation_enabled = true` in the environment's `cluster-bootstrap` leaf, through a pull request. On a vended cluster, the fleet root (`fleet/aws/cluster-bootstrap`) takes the same input, from whatever sets its Workspace's variables.
+2. Plan it. Expect two creates: argocd-server's impersonate ClusterRole and its binding. Expect one update, to `helm_release.argocd`, whose `argocd-cm` gains `application.sync.impersonation.enabled: "true"`. The update waits for the binding, so argocd-server may impersonate before any sync does.
 3. Apply exactly that plan.
 
 ### After
@@ -564,4 +661,4 @@ kubectl get applications -A -o json | jq -r '.items[]
   | "\(.metadata.namespace)/\(.metadata.name): \(.status.operationState.message)"'
 ```
 
-A reason that names impersonation, or a write the API server forbade, means that Application's project entry or its identity's grants are wrong. To turn the switch off, set `argocd_sync_impersonation_enabled = false`, then plan and apply. Syncs then run with the controller's own rights again. Running workloads are untouched either way.
+A reason that names impersonation, or a write the API server forbade, means that Application's project entry or its identity's grants are wrong. To turn the switch off, set `argocd_sync_impersonation_enabled = false`, then plan and apply. `argocd-cm` turns impersonation off before argocd-server's grant is removed. Syncs then run with the controller's own rights again. Running workloads are untouched either way.

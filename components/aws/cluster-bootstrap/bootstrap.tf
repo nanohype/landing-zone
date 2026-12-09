@@ -391,7 +391,14 @@ resource "helm_release" "argocd" {
   # daemonset/cilium` and then restarts the workloads that pre-date cilium. Ordering
   # ArgoCD after it means ArgoCD starts on a converged datapath and never needs the
   # remediation. Fix the ordering, don't add ArgoCD to the restart list.
-  depends_on = [kubernetes_job_v1.restart_pre_cilium_addons]
+  #
+  # And after argocd-server's impersonate grant, which exists only while sync
+  # impersonation is on (argocd-projects.tf): argocd-cm turns impersonation on only
+  # once the server may impersonate, and off before the grant goes.
+  depends_on = [
+    kubernetes_job_v1.restart_pre_cilium_addons,
+    kubernetes_cluster_role_binding_v1.argocd_server_sync_impersonation,
+  ]
 }
 
 ################################################################################

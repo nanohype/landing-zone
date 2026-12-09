@@ -131,6 +131,12 @@ variable "tenants_repo_url" {
   default     = ""
 }
 
+variable "argocd_sync_impersonation_enabled" {
+  description = "Argo CD sync impersonation on the vended cluster, threaded to cluster-bootstrap's input of the same name: every sync runs as the ServiceAccount its AppProject names, with enforcement on. Default false. Turn it on only by docs/runbooks.md, RB-010, once its conditions hold on this cluster, through whatever sets this Workspace's variables (eks-fleet's Cluster composition)."
+  type        = bool
+  default     = false
+}
+
 # NO DEFAULT — see the note on the same variable in components/aws/cluster-bootstrap.
 variable "gitops_repo_url" {
   description = "GitOps (addon catalog) repository the app-of-apps points at. MUST be this org's own fork — no default; omitting it is an error."

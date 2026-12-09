@@ -386,18 +386,35 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
   `tenants-*` as the operator's per-Platform `argocd-sync` (`argocd-projects.tf`,
   held by the component's tests). **The switch ships off, and until
   `docs/runbooks.md`, RB-010, turns it on, this threat is unmitigated.** RB-010
-  turns it on only once the eks-agent-platform operator release carrying EAP #409
-  has reconciled every Platform, because with enforcement on, a project that names
-  no identity stops syncing. In force from the first apply, switch or not:
+  turns it on only once three things hold:
+  - every project an Application syncs through names an identity, since with
+    enforcement on a project that names none stops syncing;
+  - the eks-agent-platform operator release carrying EAP #409 has reconciled every
+    Platform;
+  - eks-gitops' tenant admission rules are on its main and synced.
+
+  A tenant's sync identity holds what the operator grants it in its namespace, and
+  only those rules keep it from widening its egress, binding a cluster identity, or
+  running a pod as another identity. In force from the first apply, switch or not:
   app-of-apps syncs through a project of its own, which admits ApplicationSets
   alone, from the gitops repository, into Argo CD's namespace.
 - **Residual** — the add-ons sync as `argocd-platform-sync`, which is
   cluster-admin: the catalog's charts grant cluster-wide rights to their own
   controllers (Velero's binds cluster-admin), and Kubernetes lets an identity grant
-  only what it holds. argocd-server may impersonate it, as it must to show live
-  objects once the switch is on. The chart's own grant to argocd-server, patch on
-  every resource, already reaches as far: it can patch any workload, the
-  application controller's included.
+  only what it holds.
+  - **argocd-server.** While the switch is on, argocd-server may impersonate the
+    add-ons' identity, as it must to show live objects. The chart's own grant to
+    argocd-server already reaches as far: patch on every resource lets it patch any
+    workload, the application controller's included.
+  - **portal-tenants.** eks-gitops' `portal-tenants` names no destination namespace,
+    so it syncs through the `platform` project's catch-all as `argocd-platform-sync`.
+    Whatever is committed to the tenants repository is applied as cluster-admin,
+    switch on or off. Argo CD holds only a read-only deploy key on that repository
+    (`portal-integration.tf`). What can write it is the portal's commit path, and
+    anyone the repository's own GitHub permissions let push.
+  - **Not built.** A project of its own for `portal-tenants`, admitting only the
+    kinds the portal commits (Platform, BudgetPolicy, Tenant and the agent-plane
+    CRs) and syncing as an identity that holds only those, would narrow this.
 
 ## 8. Denial of service
 

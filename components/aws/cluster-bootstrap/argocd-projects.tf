@@ -226,9 +226,17 @@ resource "kubernetes_role_binding_v1" "argocd_app_of_apps_sync" {
 # argocd-server ClusterRole grants none, so without this each of those would be
 # refused. The application controller needs no grant: its ClusterRole is `*` on
 # `*`. Names, not a wildcard, so the server can act as these identities alone.
+#
+# The grant exists only while the switch is on: off, nothing impersonates, and a
+# right nothing uses is one fewer to reason about. helm_release.argocd waits for
+# the binding, so turning the switch on creates the grant before argocd-cm turns
+# impersonation on, and turning it off turns impersonation off before the grant
+# goes.
 ################################################################################
 
 resource "kubernetes_cluster_role_v1" "argocd_server_sync_impersonation" {
+  count = var.argocd_sync_impersonation_enabled ? 1 : 0
+
   metadata {
     name = "argocd-server-sync-impersonation"
   }
@@ -243,18 +251,18 @@ resource "kubernetes_cluster_role_v1" "argocd_server_sync_impersonation" {
       local.argocd_app_of_apps_sync_service_account,
     ]
   }
-
-  depends_on = [helm_release.argocd]
 }
 
 resource "kubernetes_cluster_role_binding_v1" "argocd_server_sync_impersonation" {
+  count = var.argocd_sync_impersonation_enabled ? 1 : 0
+
   metadata {
     name = "argocd-server-sync-impersonation"
   }
   role_ref {
     api_group = "rbac.authorization.k8s.io"
     kind      = "ClusterRole"
-    name      = kubernetes_cluster_role_v1.argocd_server_sync_impersonation.metadata[0].name
+    name      = kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].metadata[0].name
   }
   subject {
     kind      = "ServiceAccount"
