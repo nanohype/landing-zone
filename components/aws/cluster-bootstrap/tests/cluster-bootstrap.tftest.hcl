@@ -460,7 +460,7 @@ run "a_cluster_without_the_agent_platform_gets_no_seeds" {
   }
 }
 
-# ── Argo CD sync impersonation: every project names its identity (EAP D55, D56) ──
+# ── Argo CD sync impersonation: every project names its identity ──
 #
 # Once application.sync.impersonation.enabled is on, a sync whose AppProject names no
 # ServiceAccount for its destination fails, in every project in the cluster. These
