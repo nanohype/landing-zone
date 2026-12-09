@@ -124,7 +124,7 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
 - **Information disclosure** — the read-only plan role. It carries account-wide
   `ReadOnlyAccess`: state files, and every DynamoDB item in the account. Its S3
   object reads stop at state: `github-oidc` denies the role `s3:GetObject*` on
-  every object outside this account's state bucket, so it reads none of the mail,
+  every object outside this account's state buckets, so it reads none of the mail,
   site or other objects an account can hold beside this platform. Mitigated by
   tying its trust to the ACCOUNT, which is the boundary that matters: the role is
   account-global and one state bucket holds every environment's state, so a

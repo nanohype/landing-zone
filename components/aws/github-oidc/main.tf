@@ -674,15 +674,18 @@ resource "aws_iam_role_policy_attachment" "plan" {
 # state: nothing under components/, modules/ or fleet/ manages or reads an S3
 # object, and the plan jobs in ci.yml and drift.yml run with -lock=false, so they
 # write no lock object either. So this denies every object read but those in
-# this account's state bucket, which root.hcl names <account>-<region>-tfstate,
-# whatever bucket holds the object and whatever that bucket's policy allows.
-# The bucket's name is built from this account at apply, so none is written
-# here. A component that comes to manage or read an object outside the state
-# bucket fails its plan on this deny, and has to widen it.
-data "aws_region" "current" {
-  count = var.create_plan_role ? 1 : 0
-}
-
+# this account's state buckets, whatever bucket holds the object and whatever
+# that bucket's policy allows. root.hcl names each one <account>-<region>-tfstate,
+# one per region an account's leaves deploy from, so the exception names every
+# region: the role is account-global, and a leaf in a second region keeps its
+# state in that region's bucket. Nothing here names any other bucket after the
+# account (scripts/init-backend-aws.sh names the state bucket, and
+# protected_resources_parameter refuses a -tfstate name as a protected bucket).
+# IAM's * also matches a /, so the exception would also reach an object whose
+# key holds -tfstate/ in some other bucket named <account>-...; no such bucket
+# exists here. The account is read at apply, so no name is written here. A
+# component that comes to manage or read an object outside a state bucket
+# fails its plan on this deny, and has to widen it.
 data "aws_iam_policy_document" "plan_object_reads" {
   count = var.create_plan_role ? 1 : 0
 
@@ -690,7 +693,7 @@ data "aws_iam_policy_document" "plan_object_reads" {
     sid           = "ReadNoObjectButState"
     effect        = "Deny"
     actions       = ["s3:GetObject*"]
-    not_resources = ["arn:${data.aws_partition.current[0].partition}:s3:::${data.aws_caller_identity.current[0].account_id}-${data.aws_region.current[0].region}-tfstate/*"]
+    not_resources = ["arn:${data.aws_partition.current[0].partition}:s3:::${data.aws_caller_identity.current[0].account_id}-*-tfstate/*"]
   }
 }
 

@@ -466,11 +466,11 @@ run "plan_role_reads_no_object_but_state" {
     condition = (
       jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].Effect == "Deny" &&
       jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].Action == "s3:GetObject*" &&
-      jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].NotResource == "arn:aws:s3:::123456789012-us-east-1-tfstate/*" &&
+      jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].NotResource == "arn:aws:s3:::123456789012-*-tfstate/*" &&
       !can(jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].Resource) &&
       !can(jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].Condition)
     )
-    error_message = "the plan role must be denied s3:GetObject* on every object outside this account's state bucket (<account>-<region>-tfstate), with no condition that could lift it"
+    error_message = "the plan role must be denied s3:GetObject* on every object outside this account's state buckets (<account>-<region>-tfstate, in any region), with no condition that could lift it"
   }
 }
 
@@ -488,8 +488,8 @@ run "a_drift_plan_role_reads_no_object_but_state" {
   }
 
   assert {
-    condition     = jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].NotResource == "arn:aws:s3:::123456789012-us-east-1-tfstate/*"
-    error_message = "a drift plan role must be denied every object outside this account's state bucket, as the development one is"
+    condition     = jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].NotResource == "arn:aws:s3:::123456789012-*-tfstate/*"
+    error_message = "a drift plan role must be denied every object outside this account's state buckets, as the development one is"
   }
 }
 
