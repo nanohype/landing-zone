@@ -543,14 +543,14 @@ A full-tier cluster pages on a Falco detection at Critical or above through a Gr
     --query 'matches[].eventNumber' --output text
   ```
 
-  Event numbers count from 0, so it prints `0`, the Critical event alone. If it prints anything else, or CloudWatch refuses the pattern, `falco.tf` takes the fallback before the cluster moves to floor.
+  CloudWatch numbers the events from 1, so it prints `1`, the Critical event alone. If it prints anything else, or CloudWatch refuses the pattern, `falco.tf` takes the fallback before the cluster moves to floor.
 - **The fallback:** a regex over the whole record as stored, with no JSON selector:
 
   ```
   %\x5C?\x22priority\x5C?\x22:\x5C?\x22Emergency\x5C?\x22|\x5C?\x22priority\x5C?\x22:\x5C?\x22Alert\x5C?\x22|\x5C?\x22priority\x5C?\x22:\x5C?\x22Critical\x5C?\x22%
   ```
 
-  `\x5C?` takes the backslash the escaped `body` puts before each quote, and the quote before `priority` still refuses the Warning's quoted priority, three backslashes deep there. The fallback reads no container, so another pod's record with a Critical `priority` pages too: as the fixture's `filterPattern`, the check prints `0 2`. The component's test holds both patterns' verdicts on the fixture.
+  `\x5C?` takes the backslash the escaped `body` puts before each quote, and the quote before `priority` still refuses the Warning's quoted priority, three backslashes deep there. The fallback reads no container, so another pod's record with a Critical `priority` pages too: as the fixture's `filterPattern`, the check prints `1 3`. The component's test holds both patterns' verdicts on the fixture.
 
 **The log group.** Only a floor-tier cluster writes it: eks-gitops installs the floor gateway on floor clusters alone, and a full-tier gateway sends its logs to Loki. `observability` creates the group on every floor-tier cluster, whether or not its alarms are on, and sets its retention with `otel_log_retention_days` (default 30). The [deployment order](#deployment-order) applies `observability` before `cluster-bootstrap`, whose ArgoCD installs the gateway, so on a new cluster the group exists before the gateway first writes.
 - **Retention:** eks-gitops' floor gateway sets `log_retention: 30`, which the exporter applies only to a group it creates itself. Keep the two equal, so a group the gateway created first carries the same retention.
