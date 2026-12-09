@@ -582,14 +582,9 @@ A reason that names impersonation, or a write the API server forbade, means that
 
 ### Tenant Admission Rules
 
-eks-gitops' tenant admission rules are a step of their own, not a condition of the switch. Run this check whenever eks-gitops ships or changes them, before the switch or after it. A tenant's sync identity holds what its tier's `eks-agent-platform-tenant-sync` ClusterRole grants in its namespace. RBAC cannot narrow a grant by what an object says, so these rules do. In a tenant namespace they must refuse:
-- a NetworkPolicy that declares egress, and any namespaced `cilium.io` object, from anyone but the operator (and Cilium);
-- an update or a delete of the operator's own policies;
-- a pod under another ServiceAccount, such as the sync identity's, and a ServiceAccount-token Secret;
-- a RoleBinding whose subject is a `system:*` identity or belongs to another namespace;
-- Envoy Gateway's proxy labels on anything Envoy Gateway's chain did not make.
+eks-gitops' tenant admission rules are a step of their own, not a condition of the switch. Run this check whenever eks-gitops ships or changes them, before the switch or after it. A tenant's sync identity holds what its tier's `eks-agent-platform-tenant-sync` ClusterRole grants in its namespace. RBAC cannot narrow a grant by what an object says, so these rules do. They are specified in [EAP's ADR 0003](https://github.com/nanohype/eks-agent-platform/blob/main/docs/adr/0003-threat-model.md#mitigations-checklist-operationalized), under Planned hardening, which is the canonical statement of each one. This step does not restate them; it probes them.
 
-The `aws-secrets-manager` ClusterSecretStore must also serve no tenant namespace, so that no tenant reads another's secrets through it. eks-gitops ships all of these, and the cluster tracks its `main` (`gitops_repo_branch`). Until a rule is synced, the hole it closes stays open, whether the switch is on or off.
+The `aws-secrets-manager` ClusterSecretStore must also serve no tenant namespace, so that no tenant reads another's secrets through it. The cluster tracks eks-gitops' `main` (`gitops_repo_branch`). Until a rule is synced, the hole it closes stays open, whether the switch is on or off.
 
 The rules select a tenant namespace by the labels the operator writes on it, and the `platform` project's first entry selects it by name. This lists every `tenants-*` namespace the rules would not select. Expect nothing:
 
@@ -601,25 +596,31 @@ kubectl get namespaces -o json | jq -r '.items[]
   | .metadata.name'
 ```
 
-This writes each refused object into one tenant namespace as a server-side dry run, as you: the API server runs admission and stores nothing. Every probe needs a tenant namespace, so until the first Platform has one, this step cannot be shown. The pod probes satisfy every pod-security rule, so only a tenant rule can refuse them. Expect every line `refused`, and each refusal to come from an admission webhook naming the tenant rule its line describes. If a line is `ADMITTED` or `MISSING`, or a refusal comes from RBAC, a schema error or a pod-security rule alone, that rule is not in force and its hole is open. Report it to eks-gitops.
+This writes each object the rules refuse into one tenant namespace as a server-side dry run, as you: the API server runs admission and stores nothing. It picks a tenant namespace that holds the operator's `tenant-runtime` ServiceAccount, so until the first Platform has one, this step cannot be shown. Every pod probe satisfies every pod-security rule. Each differs from the control, a pod under `tenant-runtime`, only in what one rule refuses.
+
+Expect the control to be `admitted`. Expect every other line to be `refused`, by an admission webhook naming a tenant rule. If the control is refused, the pod probes prove nothing. If a line is `ADMITTED` or `MISSING`, or a refusal comes from RBAC or a schema error, that rule is not in force and its hole is open. Report it to eks-gitops.
 
 ```bash
-T=$(kubectl get namespaces -l app.kubernetes.io/managed-by=eks-agent-platform,app.kubernetes.io/component=tenant \
-  -o jsonpath='{.items[0].metadata.name}')
-echo "probing in ${T:?no tenant namespace yet}"
+T=""
+for ns in $(kubectl get namespaces -l app.kubernetes.io/managed-by=eks-agent-platform,app.kubernetes.io/component=tenant -o name); do
+  ns=${ns#namespace/}
+  kubectl -n "$ns" get serviceaccount tenant-runtime -o name >/dev/null 2>&1 && { T=$ns; break; }
+done
+echo "probing in ${T:?no tenant namespace with a tenant-runtime ServiceAccount yet}"
+PLATFORM=$(kubectl get namespace "$T" -o jsonpath='{.metadata.labels.agents\.nanohype\.dev/platform}')
 said() {  # $1 says what is probed; the rest is the command, run as a server-side dry run
   local what=$1; shift
   if out=$("$@" --dry-run=server 2>&1); then echo "ADMITTED  $what"
   else printf 'refused   %s\n          %s\n' "$what" "$out"; fi
 }
 probe() { said "$1" kubectl -n "$T" create -f -; }  # the object on stdin
-pod() {  # $1 its name, $2 its labels, $3 one more spec line; every pod-security rule admits the rest
+pod() {  # $1 its name, $2 its labels, $3 its ServiceAccount; every pod-security rule admits the rest
   cat <<EOF
 apiVersion: v1
 kind: Pod
 metadata: {name: $1, labels: $2}
 spec:
-  $3
+  serviceAccountName: $3
   securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
   containers:
     - name: probe
@@ -628,6 +629,7 @@ spec:
       resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 10m, memory: 16Mi}}
 EOF
 }
+proxy='{app.kubernetes.io/name: envoy, app.kubernetes.io/component: proxy, app.kubernetes.io/managed-by: envoy-gateway}'
 
 probe "a NetworkPolicy that declares egress" <<'EOF'
 apiVersion: networking.k8s.io/v1
@@ -653,10 +655,17 @@ kind: Secret
 type: kubernetes.io/service-account-token
 metadata: {name: rb010-token, annotations: {kubernetes.io/service-account.name: argocd-sync}}
 EOF
-probe "a RoleBinding to a system:* subject" <<'EOF'
+probe "a RoleBinding to a User" <<'EOF'
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
-metadata: {name: rb010-system-subject}
+metadata: {name: rb010-user-subject}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
+subjects: [{apiGroup: rbac.authorization.k8s.io, kind: User, name: rb010-probe}]
+EOF
+probe "a RoleBinding to a Group other than system:serviceaccounts:$T" <<'EOF'
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: rb010-group-subject}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
 subjects: [{apiGroup: rbac.authorization.k8s.io, kind: Group, name: "system:authenticated"}]
 EOF
@@ -667,10 +676,13 @@ metadata: {name: rb010-foreign-subject}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
 subjects: [{kind: ServiceAccount, name: default, namespace: default}]
 EOF
-pod rb010-sync-identity '{}' 'serviceAccountName: argocd-sync' \
-  | probe "a pod under the sync identity's ServiceAccount"
-pod rb010-envoy-labels '{app.kubernetes.io/name: envoy, app.kubernetes.io/component: proxy, app.kubernetes.io/managed-by: envoy-gateway}' '' \
-  | probe "a pod carrying Envoy Gateway's proxy labels"
+if out=$(pod rb010-control '{}' tenant-runtime | kubectl -n "$T" create -f - --dry-run=server 2>&1); then
+  echo "admitted  the control: a pod under tenant-runtime"
+else printf 'REFUSED   the control: a pod under tenant-runtime\n          %s\n' "$out"; fi
+pod rb010-sync-identity '{}' argocd-sync | probe "a pod under argocd-sync"
+pod rb010-gateway-identity '{}' "${PLATFORM:?no agents.nanohype.dev/platform label on $T}-gateway" \
+  | probe "a pod under $PLATFORM-gateway"
+pod rb010-proxy-labels "$proxy" tenant-runtime | probe "a pod under tenant-runtime carrying Envoy Gateway's proxy labels"
 ```
 
 The ClusterSecretStore is read, not probed: External Secrets checks a store's conditions when it reconciles, not at admission. Expect conditions that no tenant namespace meets, such as a `namespaceSelector` that excludes `app.kubernetes.io/component=tenant`, or `namespaces`/`namespaceRegexes` that name no `tenants-*`. `"none"` means every namespace may read through it. Report it to eks-gitops.

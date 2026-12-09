@@ -399,7 +399,9 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
 - **Elevation of privilege within a tenant's grants** — what RBAC cannot express.
   The switch holds a tenant's sync to what `eks-agent-platform-tenant-sync` grants
   in its namespace, and RBAC cannot narrow a grant by what an object says.
-  eks-gitops' tenant admission rules close what is left:
+  eks-gitops' tenant admission rules close what is left. They are specified in
+  eks-agent-platform's ADR 0003, under Planned hardening, which RB-010's check
+  probes rather than restates:
   - egress policies;
   - pods under other ServiceAccounts, and ServiceAccount tokens;
   - RoleBinding subjects;

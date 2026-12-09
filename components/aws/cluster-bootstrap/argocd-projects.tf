@@ -196,6 +196,9 @@ resource "kubernetes_role_v1" "argocd_app_of_apps_sync" {
     resources  = ["events"]
     verbs      = ["get", "list", "watch"]
   }
+
+  # Argo CD's namespace exists only once its release has created it.
+  depends_on = [helm_release.argocd]
 }
 
 resource "kubernetes_role_binding_v1" "argocd_app_of_apps_sync" {
