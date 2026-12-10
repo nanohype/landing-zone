@@ -436,10 +436,11 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
     argocd-server already reaches as far: patch on every resource lets it patch any
     workload, the application controller's included.
   - **portal-tenants.** On a cluster wired to the tenants repository,
-    cluster-bootstrap declares a `portal-tenants` project. It admits the tenant
-    chart's eight kinds, from that repository alone, into the chart's control-plane
-    namespaces, whatever the switch. With the switch on, a sync through it runs as
-    `argocd-portal-tenants-sync`, which can write those kinds and nothing else.
+    cluster-bootstrap declares a `portal-tenants` project. Whatever the switch, it
+    admits the tenant chart's eight kinds, from that repository alone, into
+    `eks-agent-platform` alone. With the switch on, a sync through it runs as
+    `argocd-portal-tenants-sync`, which can write the namespaced kinds in
+    `eks-agent-platform`, and Tenants, and nothing else.
     Until eks-gitops' `portal-tenants` Applications name that project, they sync
     through the `platform` project's catch-all as `argocd-platform-sync`, so
     whatever is committed to the tenants repository is applied as cluster-admin.
