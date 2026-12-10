@@ -133,7 +133,8 @@ permissions boundary the component creates, on both the deploy and the plan role
 leaf puts the same boundary on its pull role), and that boundary refuses the session's direct writes to
 the boundary itself, to the roles a `github-oidc` leaf creates (and their `Component` tag) and to the
 GitHub OIDC provider (plus stripping any boundary, assuming a role, minting IAM users or keys,
-Organizations and account writes, and disabling the audit services;
+Organizations and account writes, disabling the audit services, changing SES receiving, and touching
+what the account's [protected-resources parameter](#what-the-ci-roles-may-not-touch) names;
 the list, its reasons and what it does not stop are in
 [first-deploy-aws.md](first-deploy-aws.md#execution-model-local-default-vs-ci)). A `deploy.yml` plan
 with `component=all` reaches the `github-oidc` and `ecr-public-pull` leaves too, and an apply can name
@@ -253,6 +254,47 @@ gh variable delete E2E_AWS_ROLE_ARN --repo "$REPO"   # or --env e2e, wherever it
 ```
 
 `gh variable list --repo "$REPO"`, `gh variable list --env <env> --repo "$REPO"` and `gh secret list --repo "$REPO"` show what is left; a `gh variable delete` for a name that does not exist at that level fails harmlessly. A name held at organization level is handled as above. ci.yml's plan job reads both its secrets or skips: an unconfigured fork or repository stays green, while a leftover variable, or either name stored as a repository secret, turns every pull request red until it is moved.
+
+### What the CI roles may not touch
+
+An account can hold more than this platform. The one reused as `workload-development` also holds a production site and its inbound mail, and the deploy role's `AdministratorAccess` reaches both. So the `github-actions-boundary` policy, which the `github-oidc` leaf puts on the deploy and plan roles and the `ecr-public-pull` leaf on its pull role, denies those roles, whatever their own policies grant:
+
+- every S3 action on each bucket the account's parameter names, and on each of its objects;
+- every change to each hosted zone it names: its records, its VPC associations, its DNSSEC and key-signing keys, its tags, and the zone itself;
+- every change to each CloudFront distribution it names, an invalidation and its tags included;
+- every write, delete, label and tag of the parameter itself, which would otherwise let a role empty the list and drop these denies at the next apply;
+- in every account, any change to SES receiving: receipt rules, rule sets, the active rule set and receipt filters. No component here manages SES receiving;
+- in every account, creating an S3 access point or setting its policy. A request through an access point is authorized against the access point's ARN, which no bucket deny names, and no component here uses one;
+- in every account, a domain registration's nameserver, contact and transfer changes, and its auth code. A nameserver change repoints the whole domain, and no component here registers one.
+
+Which buckets, zones and distributions those are is the owner's to say, and this repository is public, so the names are in an SSM `String` parameter the owner writes once, and the leaf names the parameter in `protected_resources_parameter`:
+
+| Parameter | Holds | Named by |
+|---|---|---|
+| `/eks-agent-platform/development/ci/protected_resources` | `{"s3_buckets": [...], "hosted_zone_ids": [...], "cloudfront_distribution_ids": [...]}`: bucket names, hosted zone ids (`Z...`) and distribution ids (`E...`), each list empty where the account holds none | the `workload-development` `github-oidc` leaf |
+
+Write it before the leaf's first plan, which reads it and fails while it is missing. Under the account's own admin credentials:
+
+```bash
+aws ssm put-parameter --type String \
+  --name /eks-agent-platform/development/ci/protected_resources \
+  --value '{"s3_buckets": ["<mail bucket>", "<site bucket>"], "hosted_zone_ids": ["<apex zone id>"], "cloudfront_distribution_ids": ["<distribution id>"]}'
+```
+
+Then apply the leaf locally, as in [Deployment Order](#deployment-order): the denies live in the boundary, and only a local apply changes it. A leaf that names no parameter, or a parameter that names nothing, plans and applies with a warning that the boundary protects nothing beside this platform, which is right only where the account holds nothing else. To add or remove a name, rerun the command with `--overwrite` and apply the leaf again. A fork whose account holds nothing else writes empty lists, or drops the input from its leaf.
+
+What refuses a wrong parameter, at plan:
+
+- a missing parameter, or a `SecureString`: the read-only plan and drift roles hold no `kms:Decrypt`;
+- a value other than a JSON object with exactly those three keys, each a list;
+- a bucket given as an ARN or a wildcard, which would deny far more than the owner's buckets, or a name ending in `-tfstate`, the state bucket's shape: the deploy role reads and writes state there on every apply;
+- a hosted zone given as anything but its bare id (`Z...`, not `/hostedzone/Z...`), or a distribution as anything but its id (`E...`).
+
+Never name a zone a `dns` leaf writes to. `dns` creates the environment's zones and writes into those, except in adopt mode, where it writes its certificate validation records into the zone it adopts: naming that zone fails `dns`'s apply.
+
+No plan shows the names. The data source marks the parameter's value sensitive, and while the parameter names anything the boundary's document is sensitive too, so a plan shows a change to the boundary as `(sensitive value)`; `aws iam get-policy-version` shows the document AWS holds. Any principal in the account allowed `ssm:GetParameter` or `iam:GetPolicyVersion` can read the names, the plan role included.
+
+These denies hold as far as the rest of the boundary holds, and no further. They refuse the deploy role's own session: a component, an import or a script in a CI job that reaches one of these resources fails with `AccessDenied` instead of changing it. A job that sets out to escape the boundary steps around them as it steps around the rest, by creating a role without it ([first-deploy-aws.md](first-deploy-aws.md#execution-model-local-default-vs-ci), and section 1 of [threat-model.md](threat-model.md)).
 
 ### deploy.yml -- Manual Deploy
 
