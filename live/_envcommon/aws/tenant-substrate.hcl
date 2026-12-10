@@ -24,17 +24,13 @@ dependency "cluster" {
   mock_outputs_merge_strategy_with_state  = "shallow"
 }
 
-# The environment's public zone and domain. A tenant whose Platform declares the
-# ses capability sends from <tenant>.<domain>, verified with DKIM records in this
-# zone; with no such tenant, nothing reads them.
-dependency "dns" {
-  config_path = "../dns"
-  mock_outputs = {
-    hosted_zone_id = "Z00000000000000MOCK"
-    domain_name    = "mock.example.com"
-  }
-  mock_outputs_allowed_terraform_commands = get_env("MOCK_OUTPUTS_IN_PLAN", "true") == "true" ? ["init", "validate", "plan", "destroy"] : ["init", "validate", "destroy"]
-  mock_outputs_merge_strategy_with_state  = "shallow"
+# A tenant whose Platform declares the ses capability sends from
+# <tenant>.<the environment's domain>, verified with DKIM records in the dns
+# component's zone. The component reads the domain from the SSM parameter dns
+# writes, and only while such a tenant exists, so dns orders ahead of it here
+# without being a dependency whose outputs every plan must resolve.
+dependencies {
+  paths = ["../dns"]
 }
 
 inputs = {
@@ -50,9 +46,6 @@ inputs = {
   node_sg_id   = dependency.cluster.outputs.node_security_group_id
   cluster_name = dependency.cluster.outputs.cluster_name
   team         = "platform"
-
-  ses_hosted_zone_id = dependency.dns.outputs.hosted_zone_id
-  ses_parent_domain  = dependency.dns.outputs.domain_name
 
   # Rendered from the Platform CRs by the factory; empty until the first tenant
   # declares datastores.

@@ -23,6 +23,13 @@ include "envcommon" {
 # the CR.
 #
 # Environment-specific overrides land here.
+#
+# SES sending is held off. The account reused as development also holds a
+# production site and its inbound mail, so no Platform sends mail from it,
+# whatever its CR declares: a tenant declaring ses gets no sending domain, the
+# operator grants it no SES, and every plan here names it. Set this true once
+# the account holds no mail but the platform's.
 inputs = {
-  tenants = jsondecode(file("${get_terragrunt_dir()}/tenants.generated.json"))
+  tenants            = jsondecode(file("${get_terragrunt_dir()}/tenants.generated.json"))
+  enable_ses_sending = false
 }

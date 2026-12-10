@@ -244,7 +244,9 @@ up in this order:
 1. `agent-iam` (tenant boundary, baseline, operator role), applied after
    `bedrock-guardrail` in the core Deploy sequence above.
 2. `task apply … COMPONENT=tenant-substrate` — provisions the tenant's declared
-   datastores (its `var.tenants` map is rendered from the Platform CRs).
+   datastores (its `var.tenants` map is rendered from the Platform CRs) and,
+   for a Platform that declares `ses`, its sending domain
+   (`docs/operations.md`, SES sending).
 3. Apply the app's `Platform` CR. The operator mints the tenant role, generates
    its datastore-access + capability-access policies, creates the
    `tenant-runtime` ServiceAccount, and binds it via a Pod Identity association.

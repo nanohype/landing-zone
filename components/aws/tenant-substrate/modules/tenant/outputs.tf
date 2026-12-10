@@ -76,16 +76,16 @@ output "relational_promotion_tiers" {
 }
 
 output "ses_domain" {
-  description = "The tenant's SES sending domain, <tenant_id>.<ses_parent_domain>, or null when the Platform declares no ses capability."
+  description = "The tenant's SES sending domain, <tenant_id>.<ses_parent_domain>, or null when the tenant sends no mail."
   value       = local.ses_domain
 }
 
 output "ses_domain_parameter" {
-  description = "The SSM parameter that publishes the sending domain to the operator, or null when the Platform declares no ses capability."
+  description = "The SSM parameter that publishes the sending domain to the operator, or null when the tenant sends no mail."
   value       = one(aws_ssm_parameter.ses_domain[*].name)
 }
 
 output "ses_dkim_records" {
-  description = "Each DKIM CNAME of the sending domain, name to value, or an empty map when the Platform declares no ses capability."
+  description = "Each DKIM CNAME of the sending domain, name to value, or an empty map when the tenant sends no mail."
   value       = var.ses ? module.ses_dkim[0].records : {}
 }

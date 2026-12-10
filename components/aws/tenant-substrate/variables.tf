@@ -84,7 +84,7 @@ variable "backup_policy" {
 }
 
 variable "tenants" {
-  description = "Per-tenant datastore declarations, keyed by tenant id and mirroring each Platform CR's spec.datastores. Rendered from the CRs by the factory, not hand-authored. Each tenant declares a list of datastores; each datastore names a kind and carries at most the one config block matching it. A datastore's deletion_policy is Retain, the default, or Delete. ses is true when the Platform declares the ses capability (spec.identity.capabilities): the tenant then sends from <tenant>.<ses_parent_domain>, which this component verifies with DKIM in ses_hosted_zone_id and publishes to the operator."
+  description = "Per-tenant datastore declarations, keyed by tenant id and mirroring each Platform CR's spec.datastores. Rendered from the CRs by the factory, not hand-authored. Each tenant declares a list of datastores; each datastore names a kind and carries at most the one config block matching it. A datastore's deletion_policy is Retain, the default, or Delete. ses is true when the Platform declares the ses capability (spec.identity.capabilities): the tenant then sends from <tenant>.<the environment's domain>, which this component verifies with DKIM and publishes to the operator, unless enable_ses_sending holds sending off."
   type = map(object({
     datastores = list(object({
       name            = string
@@ -363,38 +363,8 @@ variable "tags" {
   default     = {}
 }
 
-variable "ses_hosted_zone_id" {
-  description = "The environment's public hosted zone, the dns component's hosted_zone_id, wired by envcommon. Each tenant that declares ses gets its sending domain's DKIM records here. Read only when one does."
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = var.ses_hosted_zone_id == "" || can(regex("^Z[A-Z0-9]{1,32}$", var.ses_hosted_zone_id))
-    error_message = "ses_hosted_zone_id must be a hosted zone id (Z...), or empty."
-  }
-}
-
-variable "ses_parent_domain" {
-  description = "The environment's public domain, the dns component's domain_name, wired by envcommon. A tenant that declares ses sends from <tenant>.<ses_parent_domain>. Read only when one does."
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = var.ses_parent_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", var.ses_parent_domain))
-    error_message = "ses_parent_domain must be a lower-case domain name, or empty."
-  }
-
-  # A tenant that declares ses needs both: its domain is a subdomain of this one,
-  # and its DKIM records go in that zone.
-  validation {
-    condition     = !anytrue([for t in values(var.tenants) : t.ses]) || (var.ses_parent_domain != "" && var.ses_hosted_zone_id != "")
-    error_message = "A tenant declares the ses capability, so ses_parent_domain and ses_hosted_zone_id must both be set: envcommon wires them from the dns leaf's domain_name and hosted_zone_id."
-  }
-
-  # Each sending domain is one DNS label under the parent, and a name may run
-  # to 253 characters.
-  validation {
-    condition     = alltrue([for k, t in var.tenants : !t.ses || length("${k}.${var.ses_parent_domain}") <= 253])
-    error_message = "A tenant's sending domain, <tenant>.<ses_parent_domain>, must fit DNS's 253 characters."
-  }
+variable "enable_ses_sending" {
+  description = "Give each tenant whose Platform declares the ses capability a verified SES sending domain, <tenant>.<the environment's domain>: the domain the dns component publishes under `/eks-agent-platform/<environment>/dns/domain_filter`, with its DKIM records in that domain's public hosted zone. Both are read only while some tenant declares ses, so a substrate with no such tenant needs nothing from dns, and envcommon orders dns before tenant-substrate for one that does. Set false in an account whose mail must stay its owner's alone: a Platform's ses declaration is still rendered into var.tenants, nothing is verified for it, the operator, finding no domain, grants it no SES, and every plan names the tenants held."
+  type        = bool
+  default     = true
 }

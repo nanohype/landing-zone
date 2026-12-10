@@ -21,7 +21,8 @@
         "kind": "objectStore",
         "name": "raw-aggregations"
       }
-    ]
+    ],
+    "ses": true
   },
   "incident-response": {
     "datastores": [

@@ -114,19 +114,19 @@ variable "tags" {
 }
 
 variable "ses" {
-  description = "Whether the Platform declares the ses capability (spec.identity.capabilities). When it does, this module verifies <tenant_id>.<ses_parent_domain> as an SES identity with Easy DKIM, writes its DKIM records into ses_hosted_zone_id, and publishes the domain at /eks-agent-platform/<cluster_name>/<tenant_id>/ses/domain, where the operator reads it."
+  description = "Whether the tenant sends mail: its Platform declares the ses capability (spec.identity.capabilities) and the environment does not hold sending off. When it does, this module verifies <tenant_id>.<ses_parent_domain> as an SES identity with Easy DKIM, writes its DKIM records into ses_hosted_zone_id, and publishes the domain at /eks-agent-platform/<cluster_name>/<tenant_id>/ses/domain, where the operator reads it."
   type        = bool
   default     = false
 }
 
 variable "ses_hosted_zone_id" {
-  description = "The environment's public hosted zone (the dns component's hosted_zone_id), which holds the DKIM records of the tenant's sending domain. Read only when ses is set."
+  description = "The environment's public hosted zone, the one the dns component owns, which holds the DKIM records of the tenant's sending domain. Read only when ses is set."
   type        = string
-  default     = ""
+  default     = null
 }
 
 variable "ses_parent_domain" {
-  description = "The environment's public domain (the dns component's domain_name). The tenant sends from <tenant_id>.<ses_parent_domain>. Read only when ses is set."
+  description = "The environment's domain, as the dns component publishes it. The tenant sends from <tenant_id>.<ses_parent_domain>. Read only when ses is set."
   type        = string
-  default     = ""
+  default     = null
 }

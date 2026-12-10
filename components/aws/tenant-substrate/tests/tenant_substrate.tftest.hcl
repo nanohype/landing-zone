@@ -802,8 +802,20 @@ run "the_rendered_development_map_is_accepted_and_provisions_every_declared_stor
     }
   }
 
+  # The development leaf's inputs: the rendered map, and SES sending held off,
+  # because that account also holds a production site and its mail.
   variables {
-    tenants = jsondecode(file("../../../live/aws/workload-development/us-east-1/development/tenant-substrate/tenants.generated.json"))
+    tenants            = jsondecode(file("../../../live/aws/workload-development/us-east-1/development/tenant-substrate/tenants.generated.json"))
+    enable_ses_sending = false
+  }
+
+  # digest-pipeline declares ses, so development's plan names it as held.
+  expect_failures = [check.ses_sending_held]
+
+  # The held declaration is rendered, and nothing is verified for it.
+  assert {
+    condition     = var.tenants["digest-pipeline"].ses && module.tenant["digest-pipeline"].ses_domain == null
+    error_message = "digest-pipeline's ses declaration must reach the map, and development must verify no sending domain for it"
   }
 
   # The renderer produced something, and this run is not passing over an empty
@@ -1437,6 +1449,10 @@ run "rejects_subnet_zones_that_do_not_match_the_subnets" {
 # records live in modules/tenant/ses-dkim, which takes the selectors as an input:
 # its own run below pins every record from real selectors, and the tenant runs
 # stand it in with override_module.
+#
+# The root reads the environment's domain from the parameter dns writes, and its
+# zone, only while a tenant sends; enable_ses_sending holds every tenant's
+# sending off, and a check names the held tenants at every plan.
 
 run "a_tenant_that_declares_ses_gets_a_verified_sending_domain" {
   command = plan
@@ -1540,30 +1556,7 @@ run "a_tenant_without_ses_gets_no_sending_domain" {
   }
 }
 
-run "a_ses_tenant_without_the_environment_zone_is_refused" {
-  command = plan
-
-  variables {
-    tenants = {
-      t1 = { datastores = [], ses = true }
-    }
-    ses_hosted_zone_id = "Z0123456789ABCDEFGHIJ"
-  }
-
-  expect_failures = [var.ses_parent_domain]
-}
-
-run "a_hosted_zone_path_is_refused" {
-  command = plan
-
-  variables {
-    ses_hosted_zone_id = "/hostedzone/Z0123456789ABCDEFGHIJ"
-  }
-
-  expect_failures = [var.ses_hosted_zone_id]
-}
-
-run "the_ses_field_reaches_the_tenant_module" {
+run "a_sending_tenant_gets_a_domain_under_the_environment_domain_dns_publishes" {
   command = plan
 
   override_module {
@@ -1573,18 +1566,90 @@ run "the_ses_field_reaches_the_tenant_module" {
     }
   }
 
+  override_data {
+    target = data.aws_ssm_parameter.environment_domain
+    values = {
+      insecure_value = "dev.example.com"
+    }
+  }
+
+  override_data {
+    target = data.aws_route53_zone.environment
+    values = {
+      zone_id = "Z0123456789ABCDEFGHIJ"
+    }
+  }
+
   variables {
     tenants = {
       t1 = { datastores = [], ses = true }
       t2 = { datastores = [] }
     }
-    ses_hosted_zone_id = "Z0123456789ABCDEFGHIJ"
-    ses_parent_domain  = "dev.example.com"
+  }
+
+  assert {
+    condition     = data.aws_ssm_parameter.environment_domain[0].name == "/eks-agent-platform/development/dns/domain_filter"
+    error_message = "the environment's domain must be read from the parameter the dns component writes"
+  }
+
+  assert {
+    condition     = data.aws_route53_zone.environment[0].name == "dev.example.com" && data.aws_route53_zone.environment[0].private_zone == false
+    error_message = "the DKIM records must go into the public zone of the domain dns publishes"
   }
 
   assert {
     condition     = module.tenant["t1"].ses_domain == "t1.dev.example.com" && module.tenant["t2"].ses_domain == null
     error_message = "a tenant's ses field must decide whether the module verifies a sending domain for it"
+  }
+}
+
+run "a_substrate_without_a_sending_tenant_reads_nothing_from_dns" {
+  command = plan
+
+  variables {
+    tenants = {
+      t1 = { datastores = [] }
+    }
+  }
+
+  assert {
+    condition     = length(data.aws_ssm_parameter.environment_domain) == 0 && length(data.aws_route53_zone.environment) == 0
+    error_message = "with no tenant sending, nothing may read dns, so the substrate plans where dns was never applied"
+  }
+}
+
+run "sending_held_off_verifies_no_domain_for_a_tenant_that_declares_ses" {
+  command = plan
+
+  variables {
+    tenants = {
+      t1 = { datastores = [], ses = true }
+    }
+    enable_ses_sending = false
+  }
+
+  assert {
+    condition     = module.tenant["t1"].ses_domain == null && module.tenant["t1"].ses_domain_parameter == null
+    error_message = "where sending is held off, a tenant that declares ses must get no sending domain and no parameter for the operator"
+  }
+
+  assert {
+    condition     = length(data.aws_ssm_parameter.environment_domain) == 0 && length(data.aws_route53_zone.environment) == 0
+    error_message = "where sending is held off, nothing may read dns"
+  }
+
+  # The held declaration is named at every plan.
+  expect_failures = [check.ses_sending_held]
+}
+
+run "sending_held_off_warns_only_while_a_tenant_declares_ses" {
+  command = plan
+
+  variables {
+    tenants = {
+      t1 = { datastores = [] }
+    }
+    enable_ses_sending = false
   }
 }
 
