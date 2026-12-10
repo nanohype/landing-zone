@@ -229,7 +229,8 @@ variable "create_permissions_boundary" {
     provider; strip a boundary from any principal; assume a role or mint an IAM
     user, password or access key; write to Organizations or account settings;
     disable CloudTrail, GuardDuty, Config, Security Hub or Access Analyzer;
-    change SES receiving or a domain's registration; create an S3 access point;
+    change SES receiving or a domain's registration; create an S3 access point
+    or a multi-Region one;
     touch what protected_resources_parameter names, or the parameter. It does
     not cap the roles the session creates, so it is a guard against direct
     self-modification and long-lived credentials, not containment of a job that

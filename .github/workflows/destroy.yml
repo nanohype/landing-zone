@@ -294,7 +294,9 @@ jobs:
       # initialises the leaf first, which downloads its providers, so the read
       # runs under its own deadline inside the step: one that stalls names no
       # cluster, and the step still succeeds, so it never holds the Destroy step
-      # back. timeout-minutes stays above that deadline as the outer bound.
+      # back. A read that ignores the deadline's SIGTERM is killed 30 seconds
+      # later, with every process it started, so the step still ends well inside
+      # timeout-minutes, which stays above both as the outer bound.
       - name: Read the cluster's name from its state
         id: cluster
         if: inputs.environment == 'development' && (inputs.component == 'all' || inputs.component == 'cluster')
@@ -304,7 +306,7 @@ jobs:
           TERRAGRUNT_ACCOUNT_ID: ${{ secrets.DEPLOY_ACCOUNT_ID }}
           TF_INPUT: "false"
         run: |
-          if name="$(timeout 300 terragrunt run --non-interactive -- output -raw cluster_name)" && [[ "$name" =~ ^[0-9A-Za-z][0-9A-Za-z_-]{0,99}$ ]]; then
+          if name="$(timeout -k 30 300 terragrunt run --non-interactive -- output -raw cluster_name)" && [[ "$name" =~ ^[0-9A-Za-z][0-9A-Za-z_-]{0,99}$ ]]; then
             echo "name=${name}" >> "$GITHUB_OUTPUT"
             echo "The destroy takes down the cluster ${name}; its EBS volumes and snapshots are deleted after it."
           else

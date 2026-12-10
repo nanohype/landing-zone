@@ -390,8 +390,9 @@ what a CI session must never do directly, as itself:
 - disable CloudTrail, GuardDuty, Config, Security Hub or Access Analyzer (the
   verbs of `org-scp`'s `DenyDisablingSecurity`, which ships unattached);
 - change SES receiving (receipt rules, rule sets, receipt filters), create an
-  S3 access point, or change a domain registration's nameservers, contacts or
-  transfer, none of which any component here manages;
+  S3 access point or a multi-Region one, or change a domain registration's
+  nameservers, contacts, transfer lock or transfer, push it or delete it, none
+  of which any component here manages;
 - touch what else the account holds, as the owner names it in an SSM parameter:
   every S3 action on those buckets and their objects, every change to those
   hosted zones and CloudFront distributions, and any write to the parameter
