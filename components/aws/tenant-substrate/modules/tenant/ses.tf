@@ -17,6 +17,13 @@
 # ses/domain, the key the operator reads (sesDomainParamPath). Until it exists
 # the operator grants the tenant no SES statement at all, so a tenant whose
 # identity is not here can send as no one.
+#
+# No custom MAIL FROM domain, SPF record or DMARC record is made, on purpose.
+# SES sends with its own MAIL FROM, so SPF passes for amazonses.com, and DMARC
+# passes on DKIM alone: every message is signed with this domain's own key, so
+# the DKIM domain aligns with the From address. The subdomain's DMARC policy is
+# the parent domain's sp= tag (p= when it sets none), which the zone's owner
+# keeps.
 ################################################################################
 
 locals {

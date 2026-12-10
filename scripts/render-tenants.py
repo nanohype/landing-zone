@@ -3,7 +3,11 @@
 
 Each tenant also carries `ses: true` when its Platform declares the ses
 capability (spec.identity.capabilities): tenant-substrate then verifies the
-tenant's sending domain. The other capabilities are the operator's alone.
+tenant's sending domain, <tenant>.<the environment's domain>, so the tenant's
+name must be one DNS label. An environment withholds ses from a tenant whose
+Platform declares it by naming the tenant under `ses_withheld` in its selection,
+and the tenant then renders `ses: false`. The other capabilities are the
+operator's alone.
 
 WHY THIS EXISTS
 
@@ -215,6 +219,11 @@ def leaf_dir(environment: str) -> pathlib.Path:
     return matches[0]
 
 
+# A Kubernetes name may hold dots; a DNS label may not. A tenant that sends mail
+# sends from <tenant>.<the environment's domain>, so its name is one label.
+DNS_LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
+
+
 def render(environment: str, source_root: pathlib.Path) -> dict:
     leaf = leaf_dir(environment)
     selection_path = leaf / "tenants.selection.yaml"
@@ -228,6 +237,13 @@ def render(environment: str, source_root: pathlib.Path) -> dict:
     names = selection.get("tenants") or []
     if not isinstance(names, list):
         raise SystemExit(f"{selection_path}: `tenants` must be a list")
+    withheld = selection.get("ses_withheld") or []
+    if not isinstance(withheld, list) or not all(isinstance(n, str) for n in withheld):
+        raise SystemExit(f"{selection_path}: `ses_withheld` must be a list of tenant names")
+    for name in withheld:
+        if name not in names:
+            raise SystemExit(f"{selection_path}: `ses_withheld` names {name!r}, which `tenants` "
+                             "does not select.")
 
     out: dict = {}
     for name in names:
@@ -260,7 +276,20 @@ def render(environment: str, source_root: pathlib.Path) -> dict:
         }
         # Only when declared, so a tenant that sends no mail renders as it always has.
         if "ses" in capabilities:
-            entry["ses"] = True
+            if name in withheld:
+                # Declared by the Platform and withheld by this environment: rendered
+                # false, so the rendering shows the choice instead of hiding it.
+                entry["ses"] = False
+            elif DNS_LABEL.fullmatch(name):
+                entry["ses"] = True
+            else:
+                raise SystemExit(f"{cr_path}: {name!r} declares the ses capability, so it sends "
+                                 f"from {name}.<the environment's domain>, and its name must be one "
+                                 "DNS label: lower-case letters, digits and hyphens, at most 63, "
+                                 "starting and ending with a letter or digit.")
+        elif name in withheld:
+            raise SystemExit(f"{selection_path}: `ses_withheld` names {name!r}, whose Platform "
+                             "declares no ses capability; drop it from the list.")
         out[name] = entry
     return out
 
@@ -408,6 +437,7 @@ FULL_RENDERED = {"alpha": {"datastores": [
     {"name": "plain", "kind": "objectStore"},
     {"name": "empty", "kind": "queue"},
 ], "ses": True}}
+SES_ONLY = "kind: Platform\nmetadata: {name: alpha}\nspec:\n  identity: {capabilities: [ses]}\n"
 LEAF = "live/aws/workload-selftest/us-east-1/selftest/tenant-substrate"
 SELECTION = f"{LEAF}/tenants.selection.yaml"
 GENERATED = f"{LEAF}/tenants.generated.json"
@@ -448,7 +478,20 @@ CASES: list[tuple[str, dict[str, str | None], list[str], int | None, str]] = [
     ("capabilities that are not a list", {"crs/alpha/platform.yaml": "kind: Platform\nmetadata: {name: alpha}\n"
                                           "spec:\n  identity: {capabilities: ses}\n"},
      [], None, "must be a list of capability names"),
-    ("two Platform documents", {"crs/alpha/platform.yaml": "kind: Platform\n---\nkind: Platform\n"},
+    ("ses withheld by the environment", {SELECTION: "tenants: [alpha]\nses_withheld: [alpha]\n",
+                                         "crs/alpha/platform.yaml": SES_ONLY}, [], 0, "wrote "),
+    ("ses withheld from a tenant that declares none",
+     {"crs/alpha/platform.yaml": "kind: Platform\nmetadata: {name: alpha}\n"},
+     [], None, "whose Platform declares no ses capability"),
+    ("ses withheld from a tenant not selected", {SELECTION: "tenants: [alpha]\nses_withheld: [beta]\n"},
+     [], None, "which `tenants` does not select"),
+    ("ses_withheld that is not a list", {SELECTION: "tenants: [alpha]\nses_withheld: alpha\n"},
+     [], None, "must be a list of tenant names"),
+    ("a sending tenant whose name is no DNS label",
+     {SELECTION: "tenants: [alpha.mail]\n", "crs/alpha.mail/platform.yaml":
+      SES_ONLY.replace("name: alpha", "name: alpha.mail")}, [], None, "must be one DNS label"),
+    ("two Platform documents", {SELECTION: "tenants: [alpha]\n",
+                                "crs/alpha/platform.yaml": "kind: Platform\n---\nkind: Platform\n"},
      [], 1, "expected exactly one Platform document"),
     ("a Platform named for another tenant", {"crs/alpha/platform.yaml":
                                              "kind: Platform\nmetadata: {name: beta}\n"},
@@ -460,6 +503,13 @@ CASES: list[tuple[str, dict[str, str | None], list[str], int | None, str]] = [
     ("no leaf for the environment", {}, ["--environment", "nowhere"], None,
      "expected exactly one tenant-substrate leaf"),
 ]
+
+
+# The cases whose rendering is compared whole, beyond their exit status and output.
+RENDERINGS = {
+    "every kind and field rendered": FULL_RENDERED,
+    "ses withheld by the environment": {"alpha": {"datastores": [], "ses": False}},
+}
 
 
 def self_test() -> int:
@@ -489,8 +539,8 @@ def self_test() -> int:
                 if code != status or says not in message:
                     failures.append(f"[{name}] exited {code}, not {status} saying {says!r}: "
                                     f"{message.strip()[:160]}")
-                if name == "every kind and field rendered" and json.loads(
-                        (root / GENERATED).read_text(encoding="utf-8")) != FULL_RENDERED:
+                if name in RENDERINGS and json.loads(
+                        (root / GENERATED).read_text(encoding="utf-8")) != RENDERINGS[name]:
                     failures.append(f"[{name}] rendered something other than the expected "
                                     "var.tenants")
     for failure in failures:

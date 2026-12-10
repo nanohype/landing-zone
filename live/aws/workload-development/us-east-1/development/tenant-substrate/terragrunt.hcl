@@ -25,10 +25,12 @@ include "envcommon" {
 # Environment-specific overrides land here.
 #
 # SES sending is held off. The account reused as development also holds a
-# production site and its inbound mail, so no Platform sends mail from it,
-# whatever its CR declares: a tenant declaring ses gets no sending domain, the
-# operator grants it no SES, and every plan here names it. Set this true once
-# the account holds no mail but the platform's.
+# production site and its mail, and SES keeps one sending quota and one sender
+# reputation per account and region, so no tenant sends from it, whatever its
+# Platform declares. tenants.selection.yaml withholds ses from each tenant that
+# declares it; this is the second guard: a tenant that still renders ses true
+# gets no sending domain, the operator grants it no SES, and every plan here
+# names it. Lift both once the account holds no mail but the platform's.
 inputs = {
   tenants            = jsondecode(file("${get_terragrunt_dir()}/tenants.generated.json"))
   enable_ses_sending = false

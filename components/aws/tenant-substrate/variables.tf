@@ -84,7 +84,7 @@ variable "backup_policy" {
 }
 
 variable "tenants" {
-  description = "Per-tenant datastore declarations, keyed by tenant id and mirroring each Platform CR's spec.datastores. Rendered from the CRs by the factory, not hand-authored. Each tenant declares a list of datastores; each datastore names a kind and carries at most the one config block matching it. A datastore's deletion_policy is Retain, the default, or Delete. ses is true when the Platform declares the ses capability (spec.identity.capabilities): the tenant then sends from <tenant>.<the environment's domain>, which this component verifies with DKIM and publishes to the operator, unless enable_ses_sending holds sending off."
+  description = "Per-tenant datastore declarations, keyed by tenant id and mirroring each Platform CR's spec.datastores. Rendered from the CRs by the factory, not hand-authored. Each tenant declares a list of datastores; each datastore names a kind and carries at most the one config block matching it. A datastore's deletion_policy is Retain, the default, or Delete. ses is true when the Platform declares the ses capability (spec.identity.capabilities) and the environment's selection does not withhold it (ses_withheld renders it false): the tenant then sends from <tenant>.<the environment's domain>, which this component verifies with DKIM and publishes to the operator, unless enable_ses_sending holds sending off."
   type = map(object({
     datastores = list(object({
       name            = string
@@ -145,6 +145,13 @@ variable "tenants" {
   validation {
     condition     = alltrue([for k in keys(var.tenants) : k != var.environment && !startswith(k, "${var.environment}-")])
     error_message = "a tenant key must not equal or be prefixed with the environment token '${var.environment}-': it composes into a doubled '<env>-<env>…' resource name."
+  }
+
+  # A tenant that sends mail sends from <tenant>.<the environment's domain>, so
+  # its key must be one DNS label.
+  validation {
+    condition     = alltrue([for k, t in var.tenants : !t.ses || can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", k))])
+    error_message = "a tenant whose ses is true sends from <tenant>.<the environment's domain>, so its key must be one DNS label: lower-case letters, digits and hyphens, at most 63, starting and ending with a letter or digit."
   }
 
   # every datastore's kind is one of the six.

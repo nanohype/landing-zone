@@ -22,7 +22,7 @@
         "name": "raw-aggregations"
       }
     ],
-    "ses": true
+    "ses": false
   },
   "incident-response": {
     "datastores": [

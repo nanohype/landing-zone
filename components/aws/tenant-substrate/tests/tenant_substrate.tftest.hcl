@@ -809,13 +809,11 @@ run "the_rendered_development_map_is_accepted_and_provisions_every_declared_stor
     enable_ses_sending = false
   }
 
-  # digest-pipeline declares ses, so development's plan names it as held.
-  expect_failures = [check.ses_sending_held]
-
-  # The held declaration is rendered, and nothing is verified for it.
+  # digest-pipeline's Platform declares ses, and development's selection
+  # withholds it, so it renders false and nothing is verified for it.
   assert {
-    condition     = var.tenants["digest-pipeline"].ses && module.tenant["digest-pipeline"].ses_domain == null
-    error_message = "digest-pipeline's ses declaration must reach the map, and development must verify no sending domain for it"
+    condition     = var.tenants["digest-pipeline"].ses == false && module.tenant["digest-pipeline"].ses_domain == null
+    error_message = "development must withhold ses from digest-pipeline in its rendering and verify no sending domain for it"
   }
 
   # The renderer produced something, and this run is not passing over an empty
@@ -1650,6 +1648,28 @@ run "sending_held_off_warns_only_while_a_tenant_declares_ses" {
       t1 = { datastores = [] }
     }
     enable_ses_sending = false
+  }
+}
+
+run "a_sending_tenant_key_that_is_no_dns_label_is_refused" {
+  command = plan
+
+  variables {
+    tenants = {
+      "t1-" = { datastores = [], ses = true }
+    }
+  }
+
+  expect_failures = [var.tenants]
+}
+
+run "a_tenant_key_need_not_be_a_dns_label_while_it_sends_no_mail" {
+  command = plan
+
+  variables {
+    tenants = {
+      "t1-" = { datastores = [] }
+    }
   }
 }
 

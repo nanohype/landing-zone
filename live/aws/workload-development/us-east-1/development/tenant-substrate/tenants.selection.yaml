@@ -16,3 +16,12 @@ tenants:
   - digest-pipeline
   - incident-response
   - slack-knowledge-bot
+
+# The tenants whose Platform declares ses but which get none here: each renders
+# "ses": false. This account also holds a production site and its mail, and SES
+# keeps one sending quota and one sender reputation per account and region, so a
+# tenant's bounces and complaints would count against the production mail's.
+# The leaf's enable_ses_sending = false is the second guard. Lift both once the
+# account holds no mail but the platform's.
+ses_withheld:
+  - digest-pipeline
