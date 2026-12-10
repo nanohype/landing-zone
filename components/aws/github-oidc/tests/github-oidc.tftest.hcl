@@ -1303,9 +1303,9 @@ run "boundary_allows_what_the_policies_grant_and_denies_the_rest" {
     condition = length([
       for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
       if s.Sid == "NoS3AccessPoints" && s.Effect == "Deny" && flatten([s.Resource]) == ["*"] && try(s.Condition, null) == null &&
-      toset(flatten([s.Action])) == toset(["s3:CreateAccessPoint*", "s3:PutAccessPointPolicy*"])
+      toset(flatten([s.Action])) == toset(["s3:CreateAccessPoint*", "s3:CreateMultiRegionAccessPoint", "s3:PutAccessPointPolicy*", "s3:PutMultiRegionAccessPointPolicy"])
     ]) == 1
-    error_message = "NoS3AccessPoints must deny creating an S3 access point and setting its policy, unconditionally"
+    error_message = "NoS3AccessPoints must deny creating an S3 access point or a multi-Region one and setting either's policy, unconditionally"
   }
 
   assert {
@@ -1313,13 +1313,16 @@ run "boundary_allows_what_the_policies_grant_and_denies_the_rest" {
       for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
       if s.Sid == "LeaveTheDomainRegistrationAlone" && s.Effect == "Deny" && flatten([s.Resource]) == ["*"] && try(s.Condition, null) == null &&
       toset(flatten([s.Action])) == toset([
+        "route53domains:DeleteDomain",
+        "route53domains:DisableDomainTransferLock",
+        "route53domains:PushDomain",
         "route53domains:RetrieveDomainAuthCode",
         "route53domains:TransferDomain*",
         "route53domains:UpdateDomainContact*",
         "route53domains:UpdateDomainNameservers",
       ])
     ]) == 1
-    error_message = "LeaveTheDomainRegistrationAlone must deny nameserver, contact and transfer changes and the auth code, unconditionally"
+    error_message = "LeaveTheDomainRegistrationAlone must deny nameserver, contact and transfer changes, the auth code, lifting the transfer lock, a push and a delete, unconditionally"
   }
 
   # Inbound mail, in any account: nothing here manages SES receiving.

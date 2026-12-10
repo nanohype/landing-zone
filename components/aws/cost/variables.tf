@@ -75,7 +75,7 @@ variable "team" {
 }
 
 variable "enable_tenant_anomaly_detection" {
-  description = "Watch each tenant's spend for anomalies: one Cost Anomaly Detection monitor per PlatformId in tenant_platform_ids, alerting the cost-alerts topic as soon as a tenant's anomaly reaches tenant_anomaly_threshold. PlatformId must be an active cost allocation tag (cost_allocation_tag_keys in the management repository's org-cost leaf), or the monitors see no spend."
+  description = "Watch each tenant's spend for anomalies: one Cost Anomaly Detection monitor per PlatformId in tenant_platform_ids, alerting the cost-alerts topic as soon as a tenant's anomaly reaches tenant_anomaly_threshold. PlatformId must be an active cost allocation tag, or the monitors see no spend: a payer activates it, in an organization through cost_allocation_tag_keys in the management repository's org-cost leaf, and in an account that belongs to no organization in its own Billing and Cost Management console (docs/operations.md, Budget Alerts)."
   type        = bool
   default     = false
 

@@ -87,10 +87,11 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
   it leaves outlives its one-hour session by those routes; Organizations and
   account-setting writes; and the audit-disabling verbs of `org-scp`'s
   `DenyDisablingSecurity`, which binds nothing until an operator attaches it
-  (section 6); any change to SES receiving, an S3 access point (a request through
-  one is authorized against its own ARN, which no bucket deny names) or a domain
-  registration's nameservers, contacts or transfer, none of which any component
-  manages; and, because the account reused as development holds a production site
+  (section 6); any change to SES receiving, an S3 access point or multi-Region
+  access point (a request through one is authorized against its own ARN, which no
+  bucket deny names) or a domain registration's nameservers, contacts, transfer
+  lock or transfer, a push or a delete, none of which any component manages;
+  and, because the account reused as development holds a production site
   and its inbound mail beside the platform, every S3 action on the buckets, and
   every change to the hosted zones and CloudFront distributions, that the
   account's `protected_resources_parameter` names (an SSM parameter the owner

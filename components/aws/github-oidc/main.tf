@@ -524,24 +524,33 @@ data "aws_iam_policy_document" "boundary" {
 
   # An S3 access point is a second way into a bucket: a request through one is
   # authorized against the access point's ARN, which the bucket denies above do
-  # not name. No component here uses one, so in any account no role this leaf
-  # creates makes one or sets its policy.
+  # not name. A multi-Region access point is the same route across regions. No
+  # component here uses either, so in any account no role this leaf creates
+  # makes one or sets its policy.
   statement {
-    sid       = "NoS3AccessPoints"
-    effect    = "Deny"
-    actions   = ["s3:CreateAccessPoint*", "s3:PutAccessPointPolicy*"]
+    sid    = "NoS3AccessPoints"
+    effect = "Deny"
+    actions = [
+      "s3:CreateAccessPoint*",
+      "s3:CreateMultiRegionAccessPoint",
+      "s3:PutAccessPointPolicy*",
+      "s3:PutMultiRegionAccessPointPolicy",
+    ]
     resources = ["*"]
   }
 
   # The domain's registration, in any account. A nameserver change at the
   # registrar repoints the whole domain, its site and mail included, as surely
-  # as a change to its zone, and a transfer or an auth code moves it out of the
-  # account. These actions take no resource ARN, and no component here
-  # registers a domain.
+  # as a change to its zone; a transfer, an auth code, a lifted transfer lock
+  # or a push moves it out of the account; and a delete gives it up. These
+  # actions take no resource ARN, and no component here registers a domain.
   statement {
     sid    = "LeaveTheDomainRegistrationAlone"
     effect = "Deny"
     actions = [
+      "route53domains:DeleteDomain",
+      "route53domains:DisableDomainTransferLock",
+      "route53domains:PushDomain",
       "route53domains:RetrieveDomainAuthCode",
       "route53domains:TransferDomain*",
       "route53domains:UpdateDomainContact*",

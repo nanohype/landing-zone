@@ -264,8 +264,8 @@ An account can hold more than this platform. The one reused as `workload-develop
 - every change to each CloudFront distribution it names, an invalidation and its tags included;
 - every write, delete, label and tag of the parameter itself, which would otherwise let a role empty the list and drop these denies at the next apply;
 - in every account, any change to SES receiving: receipt rules, rule sets, the active rule set and receipt filters. No component here manages SES receiving;
-- in every account, creating an S3 access point or setting its policy. A request through an access point is authorized against the access point's ARN, which no bucket deny names, and no component here uses one;
-- in every account, a domain registration's nameserver, contact and transfer changes, and its auth code. A nameserver change repoints the whole domain, and no component here registers one.
+- in every account, creating an S3 access point or a multi-Region access point, or setting either's policy. A request through an access point is authorized against the access point's ARN, which no bucket deny names, and no component here uses one;
+- in every account, a domain registration's nameserver, contact and transfer changes, its auth code, lifting its transfer lock, pushing it to another account, and deleting it. A nameserver change repoints the whole domain, and no component here registers one.
 
 Which buckets, zones and distributions those are is the owner's to say, and this repository is public, so the names are in an SSM `String` parameter the owner writes once, and the leaf names the parameter in `protected_resources_parameter`:
 
