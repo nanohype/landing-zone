@@ -59,7 +59,8 @@ locals {
 #
 # WHAT IT IS FOR. A guard on what a CI session does DIRECTLY, as itself: the
 # one-call mistakes and shortcuts that turn an administering job into a change
-# of the account's CI trust or audit. Four answers, one or two statements each:
+# of the account's CI trust or audit, or into a change to what else the account
+# holds. Five answers, one to four statements each:
 #
 #   1. Rewrite its own definition. The boundary policy, the roles a github-oidc
 #      leaf creates (this leaf's deploy and plan roles by ARN, and any role tagged
@@ -95,6 +96,15 @@ locals {
 #      exposed admin principal in the account whether or not that SCP is in
 #      force. No component in a workload account manages a trail, a detector, a
 #      recorder, Security Hub or an analyzer, so no deploy needs them.
+#   5. Reach what else the account holds. An account can hold its owner's site
+#      and inbound mail beside this platform (the one reused as development
+#      does), and AdministratorAccess reaches both. Every S3 action, and every
+#      change, is refused on the buckets, hosted zones and CloudFront
+#      distributions protected_resources_parameter names; the names are in an
+#      SSM parameter the owner writes, never in this repository, and the
+#      parameter itself is refused too. In every account, SES receiving (receipt
+#      rules, rule sets, receipt filters), S3 access points and the domain's
+#      registration are refused, because no component here manages any of them.
 #
 # WHAT IT IS NOT: containment of a job that sets out to escape it. Role creation
 # is not capped (below), so a job holding this role can create a role with
@@ -173,6 +183,64 @@ locals {
     "iam:DeleteRolePolicy",
     "iam:PutRolePermissionsBoundary",
     "iam:DeleteRolePermissionsBoundary",
+  ]
+}
+
+# What else the account holds, as its owner names it: protected_resources_parameter
+# is an SSM String parameter holding
+#   {"s3_buckets": [...], "hosted_zone_ids": [...], "cloudfront_distribution_ids": [...]}
+# so no name is written in this public repository. The data source marks the value
+# sensitive, and it stays so: no plan shows the names, the drift issues included.
+data "aws_ssm_parameter" "protected_resources" {
+  count = var.create_permissions_boundary && var.protected_resources_parameter != "" ? 1 : 0
+  name  = var.protected_resources_parameter
+
+  lifecycle {
+    postcondition {
+      condition     = self.type == "String"
+      error_message = "${var.protected_resources_parameter} must be a String parameter: the read-only plan and drift roles cannot decrypt a SecureString."
+    }
+    postcondition {
+      condition = try(
+        toset(keys(jsondecode(self.value))) == toset(["s3_buckets", "hosted_zone_ids", "cloudfront_distribution_ids"]) &&
+        alltrue([for v in values(jsondecode(self.value)) : can(tolist(v))]),
+        false
+      )
+      error_message = "${var.protected_resources_parameter} must hold a JSON object with exactly the keys s3_buckets, hosted_zone_ids and cloudfront_distribution_ids, each a list, empty where the account holds none."
+    }
+    postcondition {
+      # Names alone: no ARN, and no wildcard, which would deny far more than the
+      # owner's resources. Nor this account's state bucket, which the deploy role
+      # reads and writes on every apply.
+      condition = try(alltrue(concat(
+        [for b in jsondecode(self.value).s3_buckets : can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", b)) && !endswith(b, "-tfstate")],
+        [for z in jsondecode(self.value).hosted_zone_ids : can(regex("^Z[A-Z0-9]{1,32}$", z))],
+        [for d in jsondecode(self.value).cloudfront_distribution_ids : can(regex("^E[A-Z0-9]{1,32}$", d))],
+      )), false)
+      error_message = "${var.protected_resources_parameter} must name each bucket by its name, each hosted zone by its id (Z...) and each distribution by its id (E...), with no ARN or wildcard, and no state bucket (<account>-<region>-tfstate)."
+    }
+  }
+}
+
+locals {
+  # Always sensitive, so the statements below are switched on the same way whether
+  # or not a parameter is named, and nothing from it reaches a plan's output.
+  protected_resources = jsondecode(
+    var.create_permissions_boundary && var.protected_resources_parameter != ""
+    ? data.aws_ssm_parameter.protected_resources[0].value
+    : sensitive(jsonencode({ s3_buckets = [], hosted_zone_ids = [], cloudfront_distribution_ids = [] }))
+  )
+
+  protected_bucket_arns = flatten([
+    for b in local.protected_resources.s3_buckets :
+    ["arn:${local.boundary_partition}:s3:::${b}", "arn:${local.boundary_partition}:s3:::${b}/*"]
+  ])
+  protected_zone_arns = [
+    for z in local.protected_resources.hosted_zone_ids : "arn:${local.boundary_partition}:route53:::hostedzone/${z}"
+  ]
+  protected_distribution_arns = [
+    for d in local.protected_resources.cloudfront_distribution_ids :
+    "arn:${local.boundary_partition}:cloudfront::${local.boundary_account}:distribution/${d}"
   ]
 }
 
@@ -351,6 +419,151 @@ data "aws_iam_policy_document" "boundary" {
     ]
     resources = ["*"]
   }
+
+  # 5. What else the account holds. Every role this leaf creates is denied, on
+  #    what protected_resources_parameter names:
+  #      - every S3 action on each bucket and on its objects;
+  #      - every change to each hosted zone: its records, its VPC associations,
+  #        its DNSSEC and key-signing keys, its tags, its existence;
+  #      - every change to each CloudFront distribution, an invalidation and its
+  #        tags included.
+  #    No component here manages any of them: dns creates the zones it writes to
+  #    (in adopt mode it writes to the zone it adopts, which must not be named
+  #    here), and nothing here uses CloudFront. A statement is left out while its
+  #    list is empty, since IAM refuses a statement with no resource.
+  dynamic "statement" {
+    for_each = nonsensitive(length(local.protected_bucket_arns) > 0) ? [1] : []
+    content {
+      sid       = "LeaveTheProtectedBucketsAlone"
+      effect    = "Deny"
+      actions   = ["s3:*"]
+      resources = local.protected_bucket_arns
+    }
+  }
+
+  dynamic "statement" {
+    for_each = nonsensitive(length(local.protected_zone_arns) > 0) ? [1] : []
+    content {
+      sid    = "LeaveTheProtectedHostedZonesAlone"
+      effect = "Deny"
+      actions = [
+        "route53:Activate*",
+        "route53:Associate*",
+        "route53:Change*",
+        "route53:Create*",
+        "route53:Deactivate*",
+        "route53:Delete*",
+        "route53:Disable*",
+        "route53:Disassociate*",
+        "route53:Enable*",
+        "route53:Update*",
+      ]
+      resources = local.protected_zone_arns
+    }
+  }
+
+  dynamic "statement" {
+    for_each = nonsensitive(length(local.protected_distribution_arns) > 0) ? [1] : []
+    content {
+      sid    = "LeaveTheProtectedDistributionsAlone"
+      effect = "Deny"
+      actions = [
+        "cloudfront:Associate*",
+        "cloudfront:Copy*",
+        "cloudfront:Create*",
+        "cloudfront:Delete*",
+        "cloudfront:Disassociate*",
+        "cloudfront:Tag*",
+        "cloudfront:Untag*",
+        "cloudfront:Update*",
+      ]
+      resources = local.protected_distribution_arns
+    }
+  }
+
+  # The list itself. Whoever can rewrite protected_resources_parameter can empty
+  # it, and the next apply drops the denies above behind a (sensitive value)
+  # diff, so no role this leaf creates writes, deletes, relabels or retags it.
+  # The path names it; its region is left open.
+  dynamic "statement" {
+    for_each = var.protected_resources_parameter != "" ? [1] : []
+    content {
+      sid    = "LeaveTheProtectedListAlone"
+      effect = "Deny"
+      actions = [
+        "ssm:AddTagsToResource",
+        "ssm:DeleteParameter",
+        "ssm:DeleteParameters",
+        "ssm:LabelParameterVersion",
+        "ssm:PutParameter",
+      ]
+      resources = ["arn:${local.boundary_partition}:ssm:*:${local.boundary_account}:parameter${var.protected_resources_parameter}"]
+    }
+  }
+
+  # Inbound mail, in any account: nothing here manages SES receiving, so no role
+  # this leaf creates changes a receipt rule, a rule set or a receipt filter.
+  statement {
+    sid    = "LeaveInboundMailAlone"
+    effect = "Deny"
+    actions = [
+      "ses:CloneReceiptRuleSet",
+      "ses:CreateReceiptFilter",
+      "ses:CreateReceiptRule",
+      "ses:CreateReceiptRuleSet",
+      "ses:DeleteReceiptFilter",
+      "ses:DeleteReceiptRule",
+      "ses:DeleteReceiptRuleSet",
+      "ses:ReorderReceiptRuleSet",
+      "ses:SetActiveReceiptRuleSet",
+      "ses:SetReceiptRulePosition",
+      "ses:UpdateReceiptRule",
+    ]
+    resources = ["*"]
+  }
+
+  # An S3 access point is a second way into a bucket: a request through one is
+  # authorized against the access point's ARN, which the bucket denies above do
+  # not name. No component here uses one, so in any account no role this leaf
+  # creates makes one or sets its policy.
+  statement {
+    sid       = "NoS3AccessPoints"
+    effect    = "Deny"
+    actions   = ["s3:CreateAccessPoint*", "s3:PutAccessPointPolicy*"]
+    resources = ["*"]
+  }
+
+  # The domain's registration, in any account. A nameserver change at the
+  # registrar repoints the whole domain, its site and mail included, as surely
+  # as a change to its zone, and a transfer or an auth code moves it out of the
+  # account. These actions take no resource ARN, and no component here
+  # registers a domain.
+  statement {
+    sid    = "LeaveTheDomainRegistrationAlone"
+    effect = "Deny"
+    actions = [
+      "route53domains:RetrieveDomainAuthCode",
+      "route53domains:TransferDomain*",
+      "route53domains:UpdateDomainContact*",
+      "route53domains:UpdateDomainNameservers",
+    ]
+    resources = ["*"]
+  }
+}
+
+# Said on every plan rather than skipped in silence: a boundary that protects
+# nothing beside this platform is right only where the account holds nothing
+# else. A failed check warns; it does not stop the plan.
+check "protected_resources" {
+  assert {
+    condition     = !var.create_permissions_boundary || var.protected_resources_parameter != ""
+    error_message = "No protected_resources_parameter is named, so the boundary denies the CI roles nothing the account holds beside this platform. That is intended only where the account holds nothing else (docs/operations.md, What the CI roles may not touch)."
+  }
+
+  assert {
+    condition     = var.protected_resources_parameter == "" || nonsensitive(length(local.protected_bucket_arns) + length(local.protected_zone_arns) + length(local.protected_distribution_arns) > 0)
+    error_message = "${var.protected_resources_parameter} names no bucket, hosted zone or distribution, so the boundary protects nothing the account holds beside this platform. That is intended only where the account holds nothing else."
+  }
 }
 
 # name and description are both ForceNew on aws_iam_policy, and AWS refuses to
@@ -525,15 +738,18 @@ resource "aws_iam_role_policy_attachment" "plan" {
 # state: nothing under components/, modules/ or fleet/ manages or reads an S3
 # object, and the plan jobs in ci.yml and drift.yml run with -lock=false, so they
 # write no lock object either. So this denies every object read but those in
-# this account's state bucket, which root.hcl names <account>-<region>-tfstate,
-# whatever bucket holds the object and whatever that bucket's policy allows.
-# The bucket's name is built from this account at apply, so none is written
-# here. A component that comes to manage or read an object outside the state
-# bucket fails its plan on this deny, and has to widen it.
-data "aws_region" "current" {
-  count = var.create_plan_role ? 1 : 0
-}
-
+# this account's state buckets, whatever bucket holds the object and whatever
+# that bucket's policy allows. root.hcl names each one <account>-<region>-tfstate,
+# one per region an account's leaves deploy from, so the exception names every
+# region: the role is account-global, and a leaf in a second region keeps its
+# state in that region's bucket. Nothing here names any other bucket after the
+# account (scripts/init-backend-aws.sh names the state bucket, and
+# protected_resources_parameter refuses a -tfstate name as a protected bucket).
+# IAM's * also matches a /, so the exception would also reach an object whose
+# key holds -tfstate/ in some other bucket named <account>-...; no such bucket
+# exists here. The account is read at apply, so no name is written here. A
+# component that comes to manage or read an object outside a state bucket
+# fails its plan on this deny, and has to widen it.
 data "aws_iam_policy_document" "plan_object_reads" {
   count = var.create_plan_role ? 1 : 0
 
@@ -541,7 +757,7 @@ data "aws_iam_policy_document" "plan_object_reads" {
     sid           = "ReadNoObjectButState"
     effect        = "Deny"
     actions       = ["s3:GetObject*"]
-    not_resources = ["arn:${data.aws_partition.current[0].partition}:s3:::${data.aws_caller_identity.current[0].account_id}-${data.aws_region.current[0].region}-tfstate/*"]
+    not_resources = ["arn:${data.aws_partition.current[0].partition}:s3:::${data.aws_caller_identity.current[0].account_id}-*-tfstate/*"]
   }
 }
 

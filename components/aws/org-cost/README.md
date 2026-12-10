@@ -22,6 +22,23 @@ aws ce list-cost-allocation-tags --tag-keys Environment PlatformId karpenter.sh/
 
 Then add each listed key to `cost_allocation_tag_keys` in the management repository's `live/aws/management/us-east-1/org/org-cost/terragrunt.hcl` (`["Environment", "PlatformId"]` once both are listed), and apply that leaf there, from the management account. The leaf in this repository is its reference wiring (`live/aws/management/README.md`). The plan shows one `aws_ce_cost_allocation_tag` to create per key.
 
+### An account in no organization
+
+Only a payer activates cost allocation tags: the management account in an organization, or an account that belongs to none, which is its own payer. A member account cannot. So an estate of one account outside any organization has no management account to apply this component from, and activates the keys once, by hand, in that account's own Billing and Cost Management console:
+
+1. A day or more after the account's first resources carrying `Environment` have run, open **Cost allocation tags** and filter the **User-defined cost allocation tags** for `Environment`. A key appears there only once a resource carrying it has billed: if it is not listed yet, look again the next day.
+2. Select `Environment`, and `PlatformId` once a tenant's datastores have billed, then **Activate**. AWS can take up to a day more to apply an activation to Cost Explorer and the budgets. `karpenter.sh/nodepool` follows the same way once Karpenter's nodes have run.
+3. Read the activation back, as above:
+
+```bash
+aws ce list-cost-allocation-tags --tag-keys Environment PlatformId --region us-east-1 \
+  --query 'CostAllocationTags[].[TagKey,Status]' --output text
+# Environment  Active
+# PlatformId   Active   <- or missing until a tenant's datastores have billed
+```
+
+An activation is the account's, not a component's: no state holds it and no destroy removes it, so it is done once. Should the account later join an organization, its management account activates the keys from then on, through this component.
+
 ## Inputs and outputs
 
 <!-- BEGIN_TF_DOCS -->

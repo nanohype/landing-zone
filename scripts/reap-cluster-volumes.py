@@ -149,6 +149,10 @@ def reap(cluster: str, region: str, call: Aws) -> int:
     if not volumes and not snapshots:
         print(f"No available EBS volume or snapshot is tagged as {cluster}'s.")
         return 0
+    # The whole list first, so the log says what was going to go even when a
+    # deletion part way through fails.
+    print(f"Deleting {len(volumes)} EBS volume(s) and {len(snapshots)} snapshot(s) tagged as {cluster}'s: "
+          + ", ".join(volumes + snapshots))
     failed = 0
     for kind, flag, ids in (("volume", "--volume-id", volumes), ("snapshot", "--snapshot-id", snapshots)):
         for resource in ids:
@@ -249,6 +253,9 @@ def checks() -> list[str]:
     expect("a gone cluster's available volumes and its own snapshots are deleted, AWS Backup's and Velero's kept",
            (code, fake.deleted()), (0, ["vol-01", "vol-02", "snap-0a"]))
     expect("each deletion is reported", out.count("Deleted EBS"), 3)
+    expect("the whole list is printed before the first deletion",
+           out.find("Deleting 2 EBS volume(s) and 1 snapshot(s) tagged as development-platform's: "
+                    "vol-01, vol-02, snap-0a") < out.find("Deleted EBS") and "Deleting 2" in out, True)
     owned = "Name=tag:kubernetes.io/cluster/development-platform,Values=owned"
     listings = [c for c in fake.calls if c[1].startswith("describe-") and c[0] == "ec2"]
     expect("volumes are listed by the owned tag, available ones only",

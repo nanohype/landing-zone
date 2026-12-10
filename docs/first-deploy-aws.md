@@ -388,7 +388,14 @@ what a CI session must never do directly, as itself:
   `managed-monitoring`'s Identity Center workspace reads the organization as the
   caller;
 - disable CloudTrail, GuardDuty, Config, Security Hub or Access Analyzer (the
-  verbs of `org-scp`'s `DenyDisablingSecurity`, which ships unattached).
+  verbs of `org-scp`'s `DenyDisablingSecurity`, which ships unattached);
+- change SES receiving (receipt rules, rule sets, receipt filters), create an
+  S3 access point, or change a domain registration's nameservers, contacts or
+  transfer, none of which any component here manages;
+- touch what else the account holds, as the owner names it in an SSM parameter:
+  every S3 action on those buckets and their objects, every change to those
+  hosted zones and CloudFront distributions, and any write to the parameter
+  itself ([operations.md](operations.md#what-the-ci-roles-may-not-touch)).
 
 That makes it a guard against direct self-modification and long-lived
 credentials, not containment of a job that sets out to escape it. It does not

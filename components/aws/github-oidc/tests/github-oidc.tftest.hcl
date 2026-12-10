@@ -466,11 +466,11 @@ run "plan_role_reads_no_object_but_state" {
     condition = (
       jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].Effect == "Deny" &&
       jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].Action == "s3:GetObject*" &&
-      jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].NotResource == "arn:aws:s3:::123456789012-us-east-1-tfstate/*" &&
+      jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].NotResource == "arn:aws:s3:::123456789012-*-tfstate/*" &&
       !can(jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].Resource) &&
       !can(jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].Condition)
     )
-    error_message = "the plan role must be denied s3:GetObject* on every object outside this account's state bucket (<account>-<region>-tfstate), with no condition that could lift it"
+    error_message = "the plan role must be denied s3:GetObject* on every object outside this account's state buckets (<account>-<region>-tfstate, in any region), with no condition that could lift it"
   }
 }
 
@@ -488,8 +488,8 @@ run "a_drift_plan_role_reads_no_object_but_state" {
   }
 
   assert {
-    condition     = jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].NotResource == "arn:aws:s3:::123456789012-us-east-1-tfstate/*"
-    error_message = "a drift plan role must be denied every object outside this account's state bucket, as the development one is"
+    condition     = jsondecode(aws_iam_role_policy.plan_object_reads[0].policy).Statement[0].NotResource == "arn:aws:s3:::123456789012-*-tfstate/*"
+    error_message = "a drift plan role must be denied every object outside this account's state buckets, as the development one is"
   }
 }
 
@@ -1245,6 +1245,9 @@ run "administrator_access_with_the_created_boundary" {
     condition     = aws_iam_policy.boundary[0].description == "Permissions boundary on the GitHub Actions deploy and plan roles (github-oidc component)"
     error_message = "the boundary's description is ForceNew and the policy cannot be deleted while both roles use it: changing it plans a destroy-then-create that fails part way (see the comment on aws_iam_policy.boundary)"
   }
+
+  # A boundary with no protected_resources_parameter warns, by design.
+  expect_failures = [check.protected_resources]
 }
 
 run "boundary_allows_what_the_policies_grant_and_denies_the_rest" {
@@ -1286,8 +1289,59 @@ run "boundary_allows_what_the_policies_grant_and_denies_the_rest" {
       "DenyLeavingThisBoundary",
       "DenyOrganizationAndAccountWrites",
       "DenyDisablingSecurityServices",
+      "LeaveInboundMailAlone",
+      "NoS3AccessPoints",
+      "LeaveTheDomainRegistrationAlone",
     ])
-    error_message = "the boundary must carry exactly the nine deny statements main.tf documents"
+    error_message = "the boundary must carry exactly the twelve deny statements main.tf documents, with none of the protected-resource denies while no parameter names any"
+  }
+
+  # A request through an S3 access point is authorized against the access
+  # point's ARN, which no bucket deny names; and the registrar can repoint a
+  # whole domain. Both are refused in every account.
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
+      if s.Sid == "NoS3AccessPoints" && s.Effect == "Deny" && flatten([s.Resource]) == ["*"] && try(s.Condition, null) == null &&
+      toset(flatten([s.Action])) == toset(["s3:CreateAccessPoint*", "s3:PutAccessPointPolicy*"])
+    ]) == 1
+    error_message = "NoS3AccessPoints must deny creating an S3 access point and setting its policy, unconditionally"
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
+      if s.Sid == "LeaveTheDomainRegistrationAlone" && s.Effect == "Deny" && flatten([s.Resource]) == ["*"] && try(s.Condition, null) == null &&
+      toset(flatten([s.Action])) == toset([
+        "route53domains:RetrieveDomainAuthCode",
+        "route53domains:TransferDomain*",
+        "route53domains:UpdateDomainContact*",
+        "route53domains:UpdateDomainNameservers",
+      ])
+    ]) == 1
+    error_message = "LeaveTheDomainRegistrationAlone must deny nameserver, contact and transfer changes and the auth code, unconditionally"
+  }
+
+  # Inbound mail, in any account: nothing here manages SES receiving.
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
+      if s.Sid == "LeaveInboundMailAlone" && s.Effect == "Deny" && flatten([s.Resource]) == ["*"] && try(s.Condition, null) == null &&
+      toset(flatten([s.Action])) == toset([
+        "ses:CloneReceiptRuleSet",
+        "ses:CreateReceiptFilter",
+        "ses:CreateReceiptRule",
+        "ses:CreateReceiptRuleSet",
+        "ses:DeleteReceiptFilter",
+        "ses:DeleteReceiptRule",
+        "ses:DeleteReceiptRuleSet",
+        "ses:ReorderReceiptRuleSet",
+        "ses:SetActiveReceiptRuleSet",
+        "ses:SetReceiptRulePosition",
+        "ses:UpdateReceiptRule",
+      ])
+    ]) == 1
+    error_message = "LeaveInboundMailAlone must deny every SES receipt rule, rule set and receipt filter change, unconditionally"
   }
 
   # 1. Its own definition.
@@ -1446,6 +1500,9 @@ run "boundary_allows_what_the_policies_grant_and_denies_the_rest" {
     ])
     error_message = "the boundary must not deny iam:CreateRole or iam:PassRole: the development deploy creates roles in a dozen components, most with no boundary input"
   }
+
+  # A boundary with no protected_resources_parameter warns, by design.
+  expect_failures = [check.protected_resources]
 }
 
 run "boundary_protects_only_the_roles_this_leaf_creates" {
@@ -1463,6 +1520,9 @@ run "boundary_protects_only_the_roles_this_leaf_creates" {
     ]) == 1
     error_message = "a leaf without a plan role must name only its deploy role in ProtectTheseCiRoles"
   }
+
+  # A boundary with no protected_resources_parameter warns, by design.
+  expect_failures = [check.protected_resources]
 }
 
 run "administrator_access_under_a_supplied_boundary_accepted" {
@@ -1517,6 +1577,9 @@ run "ecr_public_pull_role_carries_the_created_boundary" {
     condition     = aws_iam_role.ecr_public_pull[0].permissions_boundary == "arn:aws:iam::123456789012:policy/github-actions-boundary"
     error_message = "the ECR Public pull role must carry the boundary this component creates, as the deploy and plan roles do"
   }
+
+  # A boundary with no protected_resources_parameter warns, by design.
+  expect_failures = [check.protected_resources]
 }
 
 run "ecr_public_pull_leaf_carries_the_supplied_boundary" {
@@ -1617,4 +1680,364 @@ run "boundary_on_a_leaf_without_deploy_or_plan_role_rejected" {
   expect_failures = [
     var.create_permissions_boundary,
   ]
+}
+
+# ── What else the account holds ──
+#
+# An account can hold its owner's mail and site beside this platform, and the
+# deploy role's AdministratorAccess reaches both. The owner names them in an SSM
+# String parameter, and the boundary denies every role this leaf creates every
+# S3 action on the buckets, every change to the hosted zones, and every change to
+# the distributions. The names come from the parameter at plan, never from this
+# repository.
+
+run "the_boundary_leaves_the_owners_resources_alone" {
+  command = plan
+
+  variables {
+    managed_policy_arns           = ["arn:aws:iam::aws:policy/AdministratorAccess"]
+    create_permissions_boundary   = true
+    protected_resources_parameter = "/eks-agent-platform/development/ci/protected_resources"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.protected_resources
+    values = {
+      type  = "String"
+      value = <<-JSON
+        {
+          "s3_buckets": ["example-mail", "example-site"],
+          "hosted_zone_ids": ["Z0123456789ABCDEFGHIJ"],
+          "cloudfront_distribution_ids": ["E1A2B3C4D5E6F7"]
+        }
+      JSON
+    }
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
+      if s.Sid == "LeaveTheProtectedBucketsAlone" && s.Effect == "Deny" && flatten([s.Action]) == ["s3:*"] && try(s.Condition, null) == null &&
+      toset(flatten([s.Resource])) == toset([
+        "arn:aws:s3:::example-mail",
+        "arn:aws:s3:::example-mail/*",
+        "arn:aws:s3:::example-site",
+        "arn:aws:s3:::example-site/*",
+      ])
+    ]) == 1
+    error_message = "LeaveTheProtectedBucketsAlone must deny every S3 action on each named bucket and on its objects, unconditionally"
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
+      if s.Sid == "LeaveTheProtectedHostedZonesAlone" && s.Effect == "Deny" && try(s.Condition, null) == null &&
+      flatten([s.Resource]) == ["arn:aws:route53:::hostedzone/Z0123456789ABCDEFGHIJ"] &&
+      toset(flatten([s.Action])) == toset([
+        "route53:Activate*",
+        "route53:Associate*",
+        "route53:Change*",
+        "route53:Create*",
+        "route53:Deactivate*",
+        "route53:Delete*",
+        "route53:Disable*",
+        "route53:Disassociate*",
+        "route53:Enable*",
+        "route53:Update*",
+      ])
+    ]) == 1
+    error_message = "LeaveTheProtectedHostedZonesAlone must deny every change verb on each named hosted zone, unconditionally"
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
+      if s.Sid == "LeaveTheProtectedDistributionsAlone" && s.Effect == "Deny" && try(s.Condition, null) == null &&
+      flatten([s.Resource]) == ["arn:aws:cloudfront::123456789012:distribution/E1A2B3C4D5E6F7"] &&
+      toset(flatten([s.Action])) == toset([
+        "cloudfront:Associate*",
+        "cloudfront:Copy*",
+        "cloudfront:Create*",
+        "cloudfront:Delete*",
+        "cloudfront:Disassociate*",
+        "cloudfront:Tag*",
+        "cloudfront:Untag*",
+        "cloudfront:Update*",
+      ])
+    ]) == 1
+    error_message = "LeaveTheProtectedDistributionsAlone must deny every change verb on each named distribution, unconditionally"
+  }
+
+  # The list itself: rewriting it would drop the denies above at the next apply.
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
+      if s.Sid == "LeaveTheProtectedListAlone" && s.Effect == "Deny" && try(s.Condition, null) == null &&
+      flatten([s.Resource]) == ["arn:aws:ssm:*:123456789012:parameter/eks-agent-platform/development/ci/protected_resources"] &&
+      toset(flatten([s.Action])) == toset([
+        "ssm:AddTagsToResource",
+        "ssm:DeleteParameter",
+        "ssm:DeleteParameters",
+        "ssm:LabelParameterVersion",
+        "ssm:PutParameter",
+      ])
+    ]) == 1
+    error_message = "LeaveTheProtectedListAlone must deny every write, delete, label and tag of the parameter itself, unconditionally"
+  }
+
+  # The Allow is untouched: AdministratorAccess stays the deploy role's grant
+  # everywhere else.
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
+      if s.Effect == "Allow" && flatten([s.Action]) == ["*"] && flatten([s.Resource]) == ["*"] && try(s.Condition, null) == null
+    ]) == 1
+    error_message = "naming protected resources must leave the boundary's one unconditional Allow as it is"
+  }
+}
+
+# An account that holds nothing else names empty lists, and the boundary gains no
+# statement for them (IAM refuses a statement with no resource). That is intended,
+# and the plan says so: the check warns rather than skipping in silence.
+run "empty_lists_add_no_statement_and_warn_by_design" {
+  command = plan
+
+  variables {
+    create_permissions_boundary   = true
+    protected_resources_parameter = "/eks-agent-platform/development/ci/protected_resources"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.protected_resources
+    values = {
+      type  = "String"
+      value = <<-JSON
+        {"s3_buckets": [], "hosted_zone_ids": [], "cloudfront_distribution_ids": []}
+      JSON
+    }
+  }
+
+  assert {
+    condition = [
+      for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s.Sid
+      if startswith(s.Sid, "LeaveTheProtected")
+    ] == ["LeaveTheProtectedListAlone"]
+    error_message = "empty lists must add no protected-resource statement, and the parameter itself must stay protected"
+  }
+
+  expect_failures = [check.protected_resources]
+}
+
+# A boundary with no parameter protects nothing beside this platform. Intended
+# where the account holds nothing else, and said on the plan.
+run "no_parameter_adds_no_statement_and_warns_by_design" {
+  command = plan
+
+  variables {
+    create_permissions_boundary = true
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.boundary[0].json).Statement : s
+      if startswith(s.Sid, "LeaveTheProtected")
+    ]) == 0
+    error_message = "no parameter must add no protected-resource statement"
+  }
+
+  expect_failures = [check.protected_resources]
+}
+
+run "a_secure_string_parameter_is_refused" {
+  command = plan
+
+  variables {
+    create_permissions_boundary   = true
+    protected_resources_parameter = "/eks-agent-platform/development/ci/protected_resources"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.protected_resources
+    values = {
+      type  = "SecureString"
+      value = <<-JSON
+        {"s3_buckets": ["example-mail"], "hosted_zone_ids": [], "cloudfront_distribution_ids": []}
+      JSON
+    }
+  }
+
+  expect_failures = [data.aws_ssm_parameter.protected_resources]
+}
+
+run "a_parameter_missing_a_key_is_refused" {
+  command = plan
+
+  variables {
+    create_permissions_boundary   = true
+    protected_resources_parameter = "/eks-agent-platform/development/ci/protected_resources"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.protected_resources
+    values = {
+      type  = "String"
+      value = <<-JSON
+        {"s3_buckets": ["example-mail"], "hosted_zone_ids": []}
+      JSON
+    }
+  }
+
+  expect_failures = [data.aws_ssm_parameter.protected_resources]
+}
+
+# A key the component does not read would be a protection the owner believes is
+# in force: a misspelt key beside the right ones, or one for a kind of resource
+# no statement covers.
+run "a_parameter_with_another_key_is_refused" {
+  command = plan
+
+  variables {
+    create_permissions_boundary   = true
+    protected_resources_parameter = "/eks-agent-platform/development/ci/protected_resources"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.protected_resources
+    values = {
+      type  = "String"
+      value = <<-JSON
+        {"s3_buckets": [], "hosted_zone_ids": [], "cloudfront_distribution_ids": [], "s3_bucket": ["example-mail"]}
+      JSON
+    }
+  }
+
+  expect_failures = [data.aws_ssm_parameter.protected_resources]
+}
+
+run "a_parameter_holding_an_object_is_refused" {
+  command = plan
+
+  variables {
+    create_permissions_boundary   = true
+    protected_resources_parameter = "/eks-agent-platform/development/ci/protected_resources"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.protected_resources
+    values = {
+      type  = "String"
+      value = <<-JSON
+        {"s3_buckets": {"mail": "example-mail"}, "hosted_zone_ids": [], "cloudfront_distribution_ids": []}
+      JSON
+    }
+  }
+
+  expect_failures = [data.aws_ssm_parameter.protected_resources]
+}
+
+run "a_wildcard_bucket_is_refused" {
+  command = plan
+
+  variables {
+    create_permissions_boundary   = true
+    protected_resources_parameter = "/eks-agent-platform/development/ci/protected_resources"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.protected_resources
+    values = {
+      type  = "String"
+      value = <<-JSON
+        {"s3_buckets": ["*"], "hosted_zone_ids": [], "cloudfront_distribution_ids": []}
+      JSON
+    }
+  }
+
+  expect_failures = [data.aws_ssm_parameter.protected_resources]
+}
+
+run "a_bucket_arn_is_refused" {
+  command = plan
+
+  variables {
+    create_permissions_boundary   = true
+    protected_resources_parameter = "/eks-agent-platform/development/ci/protected_resources"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.protected_resources
+    values = {
+      type  = "String"
+      value = <<-JSON
+        {"s3_buckets": ["arn:aws:s3:::example-mail"], "hosted_zone_ids": [], "cloudfront_distribution_ids": []}
+      JSON
+    }
+  }
+
+  expect_failures = [data.aws_ssm_parameter.protected_resources]
+}
+
+# The deploy role reads and writes state there on every apply.
+run "the_state_bucket_is_refused" {
+  command = plan
+
+  variables {
+    create_permissions_boundary   = true
+    protected_resources_parameter = "/eks-agent-platform/development/ci/protected_resources"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.protected_resources
+    values = {
+      type  = "String"
+      value = <<-JSON
+        {"s3_buckets": ["123456789012-us-east-1-tfstate"], "hosted_zone_ids": [], "cloudfront_distribution_ids": []}
+      JSON
+    }
+  }
+
+  expect_failures = [data.aws_ssm_parameter.protected_resources]
+}
+
+run "a_hosted_zone_path_is_refused" {
+  command = plan
+
+  variables {
+    create_permissions_boundary   = true
+    protected_resources_parameter = "/eks-agent-platform/development/ci/protected_resources"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.protected_resources
+    values = {
+      type  = "String"
+      value = <<-JSON
+        {"s3_buckets": [], "hosted_zone_ids": ["/hostedzone/Z0123456789ABCDEFGHIJ"], "cloudfront_distribution_ids": []}
+      JSON
+    }
+  }
+
+  expect_failures = [data.aws_ssm_parameter.protected_resources]
+}
+
+run "a_parameter_without_the_boundary_is_refused" {
+  command = plan
+
+  variables {
+    create_permissions_boundary   = false
+    protected_resources_parameter = "/eks-agent-platform/development/ci/protected_resources"
+  }
+
+  expect_failures = [var.protected_resources_parameter]
+}
+
+run "a_parameter_named_without_its_path_is_refused" {
+  command = plan
+
+  variables {
+    create_permissions_boundary   = true
+    protected_resources_parameter = "eks-agent-platform/development/ci/protected_resources"
+  }
+
+  expect_failures = [var.protected_resources_parameter]
 }

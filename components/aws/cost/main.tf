@@ -47,7 +47,8 @@ resource "aws_budgets_budget" "monthly" {
     #
     # The filter matches only once Environment is an active cost allocation tag,
     # which org-cost's cost_allocation_tag_keys sets in the management account,
-    # from the owner's management repository.
+    # from the owner's management repository, or which an account in no
+    # organization activates once in its own Billing console (org-cost's README).
     # Until then the budget sees $0 and never alerts.
     values = [format("user:Environment$%s", var.environment)]
   }
