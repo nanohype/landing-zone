@@ -598,11 +598,12 @@ echo "  monitoring annotations disabled (managed-monitoring and cluster-addons a
 
 # Every dependency edge the seven roots declare, checked rather than assumed:
 # cluster->network, secrets->cluster, agent-iam->{cluster,secrets,bedrock-guardrail},
-# tenant-substrate->{cluster,network},
+# tenant-substrate->{cluster,network,dns},
 # cluster-bootstrap->{cluster,network,dns,cluster-addons,managed-monitoring}.
-# `../dns`, `../cluster-addons` and `../managed-monitoring` point outside the set,
-# and the two overrides above turn off every read of what they publish; the apply
-# order below satisfies the rest.
+# `../dns`, `../cluster-addons` and `../managed-monitoring` point outside the set.
+# The two overrides above turn off every read of what they publish, and so does
+# the development leaf's enable_ses_sending = false, which holds tenant-substrate
+# from reading dns's domain; the apply order below satisfies the rest.
 
 log "APPLY network"; tg network apply -auto-approve
 log "APPLY cluster (~15-25m)"; tg cluster apply -auto-approve

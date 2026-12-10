@@ -89,7 +89,7 @@ Order within the org layer is flexible -- these components have no inter-depende
 12. pipeline                  (depends on network + cluster)
 13. governance                (depends on cluster)
 14. private-dns               (depends on network)
-15. tenant-substrate          (depends on network + cluster; provisions each tenant's declared datastores)
+15. tenant-substrate          (depends on network + cluster + dns; provisions each tenant's declared datastores, and a sending domain for each that declares ses)
 16. cost                      (standalone)
 17. backup                    (standalone)
 18. break-glass               (standalone)
@@ -99,7 +99,7 @@ Order within the org layer is flexible -- these components have no inter-depende
 
 A step needs only the components its entry names, so steps whose dependencies have applied can
 run in parallel, and a standalone step can run at any point before the first step that names it:
-`dns` before `cluster-bootstrap`, `bedrock-guardrail` before `agent-iam`. `tenant-substrate`
+`dns` before `cluster-bootstrap` and `tenant-substrate`, `bedrock-guardrail` before `agent-iam`. `tenant-substrate`
 provisions a tenant's declared datastores, its `var.tenants` map rendered from the Platform CRs —
 the operator owns the tenant IAM + Pod Identity (see [First-time AWS Deploy](first-deploy-aws.md)).
 
@@ -543,7 +543,16 @@ component for the full schema:
 | **druid** | `rds_min_acu`, `rds_max_acu`, `rds_backup_days`, `rds_readers`, `msk_enabled`, `deletion_protection` |
 | **pipeline** | `batch_enabled`, `msk_enabled`, `batch_max_vcpus`, `batch_type` |
 | **governance** | `event_bridge_enabled`, `point_in_time_recovery`, `deletion_protection` |
-| **tenant-substrate** | per-datastore: `deletion_policy`, plus the `relational` / `keyValue` / `objectStore` / `queue` / `cache` / `stream` blocks the Platform CR declares. A `relational` block that sets no `readers` takes the leaf's `relational_readers` |
+| **tenant-substrate** | per-datastore: `deletion_policy`, plus the `relational` / `keyValue` / `objectStore` / `queue` / `cache` / `stream` blocks the Platform CR declares. A `relational` block that sets no `readers` takes the leaf's `relational_readers`. Per tenant: `ses`, true when the Platform declares the ses capability (SES sending, below) |
+
+**SES sending.** A Platform that declares the `ses` capability (`spec.identity.capabilities`) sends from a subdomain of its own, `<platform>.<the environment's domain>`, so its name must be one DNS label; the renderer and `tenant-substrate` both refuse one that is not. `tenant-substrate` verifies the subdomain as an SES identity with Easy DKIM, writing its three CNAMEs into the public zone the `dns` component owns, and then publishes it at `/eks-agent-platform/<cluster>/<platform>/ses/domain`. The operator reads it there and scopes the tenant's `ses:SendEmail` and `ses:SendRawEmail` to From addresses at that domain. `tenant-substrate` takes the environment's domain from the parameter `dns` writes, `/eks-agent-platform/<environment>/dns/domain_filter`, so `dns` applies first. No custom MAIL FROM domain, SPF record or DMARC record is made, on purpose: SES sends with its own MAIL FROM, and DMARC passes on DKIM alone, because each message is signed with the sending domain's own key. The subdomain's DMARC policy is the parent domain's `sp=` tag (`p=` when it sets none), which the zone's owner keeps. An account's SES starts in the sandbox, sending only to verified identities, until the owner requests production access in the SES console.
+
+**No tenant sends from an account whose mail must stay its owner's alone.** SES keeps one sending quota and one sender reputation per account and region. A tenant's bounces and complaints would count against the same reputation and quota as the account's production mail, and a reputation poor enough for AWS to pause sending pauses it for everything the account sends. The account reused as development is such an account while it also holds a production site and its mail, so it withholds `ses` twice:
+
+- its `tenants.selection.yaml` names each tenant whose Platform declares `ses` under `ses_withheld`, and each renders `"ses": false`. The renderer refuses a withhold for a tenant it does not select, or whose Platform declares no `ses`;
+- its `tenant-substrate` leaf sets `enable_ses_sending = false`, so a tenant that still renders `ses` true gets no sending domain, the operator grants it no SES, and every plan of the leaf names it.
+
+Lift both once the account holds no mail but the platform's.
 
 **Aurora readers.** `rds_readers`, and `relational_readers` or a relational datastore's own `readers`, run Aurora replicas beside a cluster's first instance. New instances are placed one at a time, each in the zone the cluster's instances then occupy least. Production's leaves run one reader, and development's and staging's none (`scripts/check-aurora-readers.py`). The instance keys (`one`, `reader-1`, ...) name instances, not roles: a new cluster's instances are created together and any of them can come up as the writer, and a failover makes a reader the writer.
 

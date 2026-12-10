@@ -217,7 +217,8 @@ resource "aws_route53_hosted_zone_dnssec" "this" {
 # environment is its natural key — matching how cluster-bootstrap reads it back.
 # Published to SSM (not a terragrunt output) because cluster-bootstrap also runs
 # under the fleet-vend provider-opentofu path, which resolves cross-component
-# values through SSM rather than the terragrunt dependency graph.
+# values through SSM rather than the terragrunt dependency graph. tenant-substrate
+# reads it too, as the parent of each sending tenant's SES domain.
 resource "aws_ssm_parameter" "external_dns_domain_filter" {
   name  = "/eks-agent-platform/${var.environment}/dns/domain_filter"
   type  = "String"

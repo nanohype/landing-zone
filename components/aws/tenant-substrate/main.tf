@@ -41,6 +41,9 @@ module "tenant" {
   node_sg_id            = var.node_sg_id
   backup_policy         = var.backup_policy
   force_destroy_buckets = var.force_destroy_buckets
+  ses                   = each.value.ses && var.enable_ses_sending
+  ses_hosted_zone_id    = one(data.aws_route53_zone.environment[*].zone_id)
+  ses_parent_domain     = one(data.aws_ssm_parameter.environment_domain[*].insecure_value)
   tags                  = local.tags
 }
 

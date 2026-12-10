@@ -84,7 +84,7 @@ variable "backup_policy" {
 }
 
 variable "tenants" {
-  description = "Per-tenant datastore declarations, keyed by tenant id and mirroring each Platform CR's spec.datastores. Rendered from the CRs by the factory, not hand-authored. Each tenant declares a list of datastores; each datastore names a kind and carries at most the one config block matching it. A datastore's deletion_policy is Retain, the default, or Delete."
+  description = "Per-tenant datastore declarations, keyed by tenant id and mirroring each Platform CR's spec.datastores. Rendered from the CRs by the factory, not hand-authored. Each tenant declares a list of datastores; each datastore names a kind and carries at most the one config block matching it. A datastore's deletion_policy is Retain, the default, or Delete. ses is true when the Platform declares the ses capability (spec.identity.capabilities) and the environment's selection does not withhold it (ses_withheld renders it false): the tenant then sends from <tenant>.<the environment's domain>, which this component verifies with DKIM and publishes to the operator, unless enable_ses_sending holds sending off."
   type = map(object({
     datastores = list(object({
       name            = string
@@ -136,6 +136,7 @@ variable "tenants" {
         replicas  = optional(number, 0)
       }), {})
     }))
+    ses = optional(bool, false)
   }))
   default = {}
 
@@ -144,6 +145,13 @@ variable "tenants" {
   validation {
     condition     = alltrue([for k in keys(var.tenants) : k != var.environment && !startswith(k, "${var.environment}-")])
     error_message = "a tenant key must not equal or be prefixed with the environment token '${var.environment}-': it composes into a doubled '<env>-<env>…' resource name."
+  }
+
+  # A tenant that sends mail sends from <tenant>.<the environment's domain>, so
+  # its key must be one DNS label.
+  validation {
+    condition     = alltrue([for k, t in var.tenants : !t.ses || can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", k))])
+    error_message = "a tenant whose ses is true sends from <tenant>.<the environment's domain>, so its key must be one DNS label: lower-case letters, digits and hyphens, at most 63, starting and ending with a letter or digit."
   }
 
   # every datastore's kind is one of the six.
@@ -360,4 +368,10 @@ variable "tags" {
   description = "Additional tags merged into every resource."
   type        = map(string)
   default     = {}
+}
+
+variable "enable_ses_sending" {
+  description = "Give each tenant whose Platform declares the ses capability a verified SES sending domain, <tenant>.<the environment's domain>: the domain the dns component publishes under `/eks-agent-platform/<environment>/dns/domain_filter`, with its DKIM records in that domain's public hosted zone. Both are read only while some tenant declares ses, so a substrate with no such tenant needs nothing from dns, and envcommon orders dns before tenant-substrate for one that does. Set false in an account whose mail must stay its owner's alone: a Platform's ses declaration is still rendered into var.tenants, nothing is verified for it, the operator, finding no domain, grants it no SES, and every plan names the tenants held."
+  type        = bool
+  default     = true
 }

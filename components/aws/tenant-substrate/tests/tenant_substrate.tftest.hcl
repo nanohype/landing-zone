@@ -802,8 +802,18 @@ run "the_rendered_development_map_is_accepted_and_provisions_every_declared_stor
     }
   }
 
+  # The development leaf's inputs: the rendered map, and SES sending held off,
+  # because that account also holds a production site and its mail.
   variables {
-    tenants = jsondecode(file("../../../live/aws/workload-development/us-east-1/development/tenant-substrate/tenants.generated.json"))
+    tenants            = jsondecode(file("../../../live/aws/workload-development/us-east-1/development/tenant-substrate/tenants.generated.json"))
+    enable_ses_sending = false
+  }
+
+  # digest-pipeline's Platform declares ses, and development's selection
+  # withholds it, so it renders false and nothing is verified for it.
+  assert {
+    condition     = var.tenants["digest-pipeline"].ses == false && module.tenant["digest-pipeline"].ses_domain == null
+    error_message = "development must withhold ses from digest-pipeline in its rendering and verify no sending domain for it"
   }
 
   # The renderer produced something, and this run is not passing over an empty
@@ -1423,4 +1433,269 @@ run "rejects_subnet_zones_that_do_not_match_the_subnets" {
   }
 
   expect_failures = [var.private_subnet_azs]
+}
+
+# ── SES sending domain ──
+#
+# A Platform that declares the ses capability sends from <platform>.<the
+# environment's domain>: one SES identity of its own, verified by three DKIM
+# CNAMEs in the environment's zone, and published to the operator at
+# /eks-agent-platform/<cluster>/<platform>/ses/domain.
+#
+# The three DKIM selectors exist only once SES creates the identity, inside a
+# block (dkim_signing_attributes) a test can neither mock nor override. So the
+# records live in modules/tenant/ses-dkim, which takes the selectors as an input:
+# its own run below pins every record from real selectors, and the tenant runs
+# stand it in with override_module.
+#
+# The root reads the environment's domain from the parameter dns writes, and its
+# zone, only while a tenant sends; enable_ses_sending holds every tenant's
+# sending off, and a check names the held tenants at every plan.
+
+run "a_tenant_that_declares_ses_gets_a_verified_sending_domain" {
+  command = plan
+
+  module {
+    source = "./modules/tenant"
+  }
+
+  override_module {
+    target = module.ses_dkim
+    outputs = {
+      records = { "sel._domainkey.t1.dev.example.com" = "sel.dkim.amazonses.com" }
+    }
+  }
+
+  variables {
+    environment        = "development"
+    account_id         = "123456789012"
+    tenant_id          = "t1"
+    cluster_name       = "development-platform"
+    vpc_id             = "vpc-0123456789abcdef0"
+    private_subnets    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    availability_zones = ["us-east-1a", "us-east-1b"]
+    relational_readers = 0
+    node_sg_id         = "sg-0fedcba9876543210"
+    backup_policy      = "daily"
+    tags               = {}
+    datastores         = []
+    ses                = true
+    ses_hosted_zone_id = "Z0123456789ABCDEFGHIJ"
+    ses_parent_domain  = "dev.example.com"
+  }
+
+  assert {
+    condition     = aws_sesv2_email_identity.sending[0].email_identity == "t1.dev.example.com"
+    error_message = "the tenant must send from <tenant>.<the environment's domain>"
+  }
+
+  assert {
+    condition     = aws_sesv2_email_identity.sending[0].dkim_signing_attributes[0].next_signing_key_length == "RSA_2048_BIT"
+    error_message = "the sending domain must be signed with a 2048-bit Easy DKIM key"
+  }
+
+  assert {
+    condition     = aws_sesv2_email_identity.sending[0].tags["PlatformId"] == "development-platform-t1"
+    error_message = "the identity must carry the tenant's cluster-qualified PlatformId, as its other resources do"
+  }
+
+  assert {
+    condition     = length(module.ses_dkim) == 1 && output.ses_dkim_records["sel._domainkey.t1.dev.example.com"] == "sel.dkim.amazonses.com"
+    error_message = "the tenant's sending domain must get its DKIM records, and report them"
+  }
+
+  assert {
+    condition = [
+      aws_ssm_parameter.ses_domain[0].name, aws_ssm_parameter.ses_domain[0].type, aws_ssm_parameter.ses_domain[0].value,
+      ] == [
+      "/eks-agent-platform/development-platform/t1/ses/domain", "String", "t1.dev.example.com",
+    ]
+    error_message = "the domain must be published as a String at /eks-agent-platform/<cluster>/<platform>/ses/domain, the key the operator reads"
+  }
+
+  assert {
+    condition     = output.ses_domain == "t1.dev.example.com" && output.ses_domain_parameter == "/eks-agent-platform/development-platform/t1/ses/domain"
+    error_message = "the module's outputs must name the domain and its parameter"
+  }
+}
+
+run "a_tenant_without_ses_gets_no_sending_domain" {
+  command = plan
+
+  module {
+    source = "./modules/tenant"
+  }
+
+  variables {
+    environment        = "development"
+    account_id         = "123456789012"
+    tenant_id          = "t1"
+    cluster_name       = "development-platform"
+    vpc_id             = "vpc-0123456789abcdef0"
+    private_subnets    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    availability_zones = ["us-east-1a", "us-east-1b"]
+    relational_readers = 0
+    node_sg_id         = "sg-0fedcba9876543210"
+    backup_policy      = "daily"
+    tags               = {}
+    datastores         = []
+    ses_hosted_zone_id = "Z0123456789ABCDEFGHIJ"
+    ses_parent_domain  = "dev.example.com"
+  }
+
+  assert {
+    condition     = length(aws_sesv2_email_identity.sending) == 0 && length(module.ses_dkim) == 0 && length(aws_ssm_parameter.ses_domain) == 0
+    error_message = "a tenant that declares no ses capability must get no identity, no DKIM record and no parameter"
+  }
+
+  assert {
+    condition     = output.ses_domain == null && output.ses_domain_parameter == null && output.ses_dkim_records == {}
+    error_message = "a tenant that declares no ses capability must report no sending domain"
+  }
+}
+
+run "a_sending_tenant_gets_a_domain_under_the_environment_domain_dns_publishes" {
+  command = plan
+
+  override_module {
+    target = module.tenant.module.ses_dkim
+    outputs = {
+      records = {}
+    }
+  }
+
+  override_data {
+    target = data.aws_ssm_parameter.environment_domain
+    values = {
+      insecure_value = "dev.example.com"
+    }
+  }
+
+  override_data {
+    target = data.aws_route53_zone.environment
+    values = {
+      zone_id = "Z0123456789ABCDEFGHIJ"
+    }
+  }
+
+  variables {
+    tenants = {
+      t1 = { datastores = [], ses = true }
+      t2 = { datastores = [] }
+    }
+  }
+
+  assert {
+    condition     = data.aws_ssm_parameter.environment_domain[0].name == "/eks-agent-platform/development/dns/domain_filter"
+    error_message = "the environment's domain must be read from the parameter the dns component writes"
+  }
+
+  assert {
+    condition     = data.aws_route53_zone.environment[0].name == "dev.example.com" && data.aws_route53_zone.environment[0].private_zone == false
+    error_message = "the DKIM records must go into the public zone of the domain dns publishes"
+  }
+
+  assert {
+    condition     = module.tenant["t1"].ses_domain == "t1.dev.example.com" && module.tenant["t2"].ses_domain == null
+    error_message = "a tenant's ses field must decide whether the module verifies a sending domain for it"
+  }
+}
+
+run "a_substrate_without_a_sending_tenant_reads_nothing_from_dns" {
+  command = plan
+
+  variables {
+    tenants = {
+      t1 = { datastores = [] }
+    }
+  }
+
+  assert {
+    condition     = length(data.aws_ssm_parameter.environment_domain) == 0 && length(data.aws_route53_zone.environment) == 0
+    error_message = "with no tenant sending, nothing may read dns, so the substrate plans where dns was never applied"
+  }
+}
+
+run "sending_held_off_verifies_no_domain_for_a_tenant_that_declares_ses" {
+  command = plan
+
+  variables {
+    tenants = {
+      t1 = { datastores = [], ses = true }
+    }
+    enable_ses_sending = false
+  }
+
+  assert {
+    condition     = module.tenant["t1"].ses_domain == null && module.tenant["t1"].ses_domain_parameter == null
+    error_message = "where sending is held off, a tenant that declares ses must get no sending domain and no parameter for the operator"
+  }
+
+  assert {
+    condition     = length(data.aws_ssm_parameter.environment_domain) == 0 && length(data.aws_route53_zone.environment) == 0
+    error_message = "where sending is held off, nothing may read dns"
+  }
+
+  # The held declaration is named at every plan.
+  expect_failures = [check.ses_sending_held]
+}
+
+run "sending_held_off_warns_only_while_a_tenant_declares_ses" {
+  command = plan
+
+  variables {
+    tenants = {
+      t1 = { datastores = [] }
+    }
+    enable_ses_sending = false
+  }
+}
+
+run "a_sending_tenant_key_that_is_no_dns_label_is_refused" {
+  command = plan
+
+  variables {
+    tenants = {
+      "t1-" = { datastores = [], ses = true }
+    }
+  }
+
+  expect_failures = [var.tenants]
+}
+
+run "a_tenant_key_need_not_be_a_dns_label_while_it_sends_no_mail" {
+  command = plan
+
+  variables {
+    tenants = {
+      "t1-" = { datastores = [] }
+    }
+  }
+}
+
+run "each_dkim_selector_is_a_cname_in_the_zone" {
+  command = plan
+
+  module {
+    source = "./modules/tenant/ses-dkim"
+  }
+
+  variables {
+    zone_id = "Z0123456789ABCDEFGHIJ"
+    domain  = "t1.dev.example.com"
+    tokens  = ["selectoraaa", "selectorbbb", "selectorccc"]
+  }
+
+  assert {
+    condition = [for r in aws_route53_record.selector : [r.zone_id, r.type, r.ttl, r.name, r.records]] == [
+      for s in ["selectoraaa", "selectorbbb", "selectorccc"] :
+      ["Z0123456789ABCDEFGHIJ", "CNAME", 1800, "${s}._domainkey.t1.dev.example.com", toset(["${s}.dkim.amazonses.com"])]
+    ]
+    error_message = "each selector must be a CNAME in the zone, from <selector>._domainkey.<domain> to <selector>.dkim.amazonses.com"
+  }
+
+  assert {
+    condition     = jsonencode(output.records) == jsonencode({ for s in ["selectoraaa", "selectorbbb", "selectorccc"] : "${s}._domainkey.t1.dev.example.com" => "${s}.dkim.amazonses.com" })
+    error_message = "the module must report each record, name to value"
+  }
 }

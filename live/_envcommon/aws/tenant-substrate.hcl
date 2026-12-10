@@ -24,6 +24,15 @@ dependency "cluster" {
   mock_outputs_merge_strategy_with_state  = "shallow"
 }
 
+# A tenant whose Platform declares the ses capability sends from
+# <tenant>.<the environment's domain>, verified with DKIM records in the dns
+# component's zone. The component reads the domain from the SSM parameter dns
+# writes, and only while such a tenant exists, so dns orders ahead of it here
+# without being a dependency whose outputs every plan must resolve.
+dependencies {
+  paths = ["../dns"]
+}
+
 inputs = {
   vpc_id             = dependency.network.outputs.vpc_id
   private_subnet_ids = dependency.network.outputs.private_subnet_ids
