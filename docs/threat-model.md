@@ -435,15 +435,23 @@ GitHub Actions ──OIDC──► AWS account ──► Terraform state (S3)
     add-ons' identity, as it must to show live objects. The chart's own grant to
     argocd-server already reaches as far: patch on every resource lets it patch any
     workload, the application controller's included.
-  - **portal-tenants.** eks-gitops' `portal-tenants` names no destination namespace,
-    so it syncs through the `platform` project's catch-all as `argocd-platform-sync`.
-    Whatever is committed to the tenants repository is applied as cluster-admin,
-    switch on or off. Argo CD holds only a read-only deploy key on that repository
-    (`portal-integration.tf`). What can write it is the portal's commit path, and
-    anyone the repository's own GitHub permissions let push.
-  - **Not built.** A project of its own for `portal-tenants`, admitting only the
-    kinds the portal commits (Platform, BudgetPolicy, Tenant and the agent-plane
-    CRs) and syncing as an identity that holds only those, would narrow this.
+  - **portal-tenants.** On a cluster wired to the tenants repository,
+    cluster-bootstrap declares a `portal-tenants` project. Whatever the switch, it
+    admits the tenant chart's eight kinds, from that repository alone, into
+    `eks-agent-platform` alone. With the switch on, a sync through it runs as
+    `argocd-portal-tenants-sync`, which can write the namespaced kinds in
+    `eks-agent-platform`, and Tenants, and nothing else.
+    Until eks-gitops' `portal-tenants` Applications name that project, they sync
+    through the `platform` project's catch-all as `argocd-platform-sync`, so
+    whatever is committed to the tenants repository is applied as cluster-admin.
+    They must also name the destination namespace `eks-agent-platform`, or Argo CD
+    refuses them under the new project.
+  - **What can write the tenants repository.** Argo CD holds only a read-only
+    deploy key on it (`portal-integration.tf`). What can write it is the portal's
+    commit path, and anyone the repository's own GitHub permissions let push. The
+    project bounds the kinds a commit can create, not which tenant it names: a
+    commit can still create or change any tenant's Platform, policies and
+    agent-plane objects, which the operator then acts on.
 
 ## 8. Denial of service
 

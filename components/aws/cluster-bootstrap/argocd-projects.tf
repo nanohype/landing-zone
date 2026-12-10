@@ -34,13 +34,43 @@ locals {
   # Application's destination namespace, the tenant's own.
   argocd_tenant_sync_service_account = "argocd-sync"
 
-  # This component's two identities, in Argo CD's namespace.
-  argocd_platform_sync_service_account    = "argocd-platform-sync"
-  argocd_app_of_apps_sync_service_account = "argocd-app-of-apps-sync"
+  # This component's identities, in Argo CD's namespace.
+  argocd_platform_sync_service_account       = "argocd-platform-sync"
+  argocd_app_of_apps_sync_service_account    = "argocd-app-of-apps-sync"
+  argocd_portal_tenants_sync_service_account = "argocd-portal-tenants-sync"
+
+  # What the portal commits to the tenants repository: eks-agent-platform's
+  # charts/tenant, rendered once per tenant. Its Tenant is cluster-scoped; the
+  # rest live in the tenant's control-plane namespace. Each carries the plural
+  # its CRD declares, which RBAC names.
+  portal_tenants_cluster_kinds = [
+    { group = "platform.nanohype.dev", kind = "Tenant", resource = "tenants" },
+  ]
+  portal_tenants_namespaced_kinds = [
+    { group = "platform.nanohype.dev", kind = "Platform", resource = "platforms" },
+    { group = "governance.nanohype.dev", kind = "BudgetPolicy", resource = "budgetpolicies" },
+    { group = "governance.nanohype.dev", kind = "EvalSuite", resource = "evalsuites" },
+    { group = "governance.nanohype.dev", kind = "SLOPolicy", resource = "slopolicies" },
+    { group = "agents.nanohype.dev", kind = "ModelGateway", resource = "modelgateways" },
+    { group = "agents.nanohype.dev", kind = "AgentFleet", resource = "agentfleets" },
+    { group = "agents.nanohype.dev", kind = "SandboxPool", resource = "sandboxpools" },
+  ]
+
+  # Where the portal's commits land: the chart's control-plane namespace in its
+  # shared tier, its default controlPlaneNamespace. Its dedicated tier's
+  # eap-tenant-<tenant> namespaces are not admitted. A tenant moved to that tier
+  # needs its namespace admitted here, and the identity bound in it, first.
+  portal_tenants_namespace = "eks-agent-platform"
+
+  # What a sync does with each of those kinds: read and diff it, then create,
+  # update, patch or prune it.
+  portal_tenants_sync_verbs = ["get", "list", "watch", "create", "update", "patch", "delete"]
 
   # Every AppProject this component declares, by name. The specs are written in
   # full here, so the test reads exactly what reaches the cluster.
-  argocd_projects = {
+  argocd_projects = { for name, spec in local.argocd_project_specs : name => spec if name != "portal-tenants" || local.wire_tenants_repo }
+
+  argocd_project_specs = {
     # The catalog's add-ons sync through this project, and so do tenants on the
     # default ApplicationSet path.
     platform = {
@@ -62,9 +92,10 @@ locals {
           namespace             = "tenants-*"
           defaultServiceAccount = local.argocd_tenant_sync_service_account
         },
-        # Then every other destination, an empty namespace included: the add-ons.
-        # portal-tenants names no destination namespace, so `tenants-*` cannot
-        # match it and this entry does.
+        # Then every other destination, an empty namespace included: the add-ons,
+        # and portal-tenants until eks-gitops moves it to its own project below. It
+        # names no destination namespace, so `tenants-*` cannot match it and this
+        # entry does.
         {
           server                = local.argocd_in_cluster_server
           namespace             = "*"
@@ -93,6 +124,30 @@ locals {
         defaultServiceAccount = "${local.argocd_namespace}:${local.argocd_app_of_apps_sync_service_account}"
       }]
     }
+
+    # eks-gitops' portal-tenants Applications, on a cluster wired to the tenants
+    # repository: what the portal commits there, from that one repository. The
+    # project admits the tenant chart's kinds alone, Tenant the only cluster-scoped
+    # one, into eks-agent-platform alone, and a sync runs as an identity that can
+    # write those kinds there, and Tenants, and nothing else. The Applications
+    # must name eks-agent-platform as their destination namespace: Argo CD matches
+    # an Application's own destination, an empty namespace included, against the
+    # project's destinations and its destinationServiceAccounts.
+    portal-tenants = {
+      description = "portal-tenants: the tenant manifests the portal commits"
+      sourceRepos = [var.tenants_repo_url]
+      destinations = [{
+        server    = local.argocd_in_cluster_server
+        namespace = local.portal_tenants_namespace
+      }]
+      clusterResourceWhitelist   = [for k in local.portal_tenants_cluster_kinds : { group = k.group, kind = k.kind }]
+      namespaceResourceWhitelist = [for k in local.portal_tenants_namespaced_kinds : { group = k.group, kind = k.kind }]
+      destinationServiceAccounts = [{
+        server                = local.argocd_in_cluster_server
+        namespace             = local.portal_tenants_namespace
+        defaultServiceAccount = "${local.argocd_namespace}:${local.argocd_portal_tenants_sync_service_account}"
+      }]
+    }
   }
 }
 
@@ -113,6 +168,7 @@ resource "kubectl_manifest" "argocd_project" {
     helm_release.argocd,
     kubernetes_service_account_v1.argocd_platform_sync,
     kubernetes_service_account_v1.argocd_app_of_apps_sync,
+    kubernetes_service_account_v1.argocd_portal_tenants_sync,
   ]
 }
 
@@ -219,6 +275,119 @@ resource "kubernetes_role_binding_v1" "argocd_app_of_apps_sync" {
 }
 
 ################################################################################
+# portal-tenants' identity: the tenant chart's kinds, and nothing else
+#
+# The namespaced kinds through a Role in eks-agent-platform, so the identity
+# writes them there and nowhere else; Tenant, the one cluster-scoped kind,
+# through a ClusterRole that names it alone.
+################################################################################
+
+resource "kubernetes_service_account_v1" "argocd_portal_tenants_sync" {
+  count = local.wire_tenants_repo ? 1 : 0
+
+  metadata {
+    name      = local.argocd_portal_tenants_sync_service_account
+    namespace = local.argocd_namespace
+  }
+
+  depends_on = [helm_release.argocd]
+}
+
+# The operator's Application creates eks-agent-platform (CreateNamespace, with
+# its Pod Security labels) when Argo CD first syncs it, which is after this
+# component's first apply, and the Role below needs it now. This applies it
+# server-side by name alone and never deletes it: the operator's Application and
+# the operator own it and everything in it. Argo CD's labels land beside the
+# name, under its own field manager.
+resource "kubectl_manifest" "portal_tenants_namespace" {
+  count = local.wire_tenants_repo ? 1 : 0
+
+  yaml_body = yamlencode({
+    apiVersion = "v1"
+    kind       = "Namespace"
+    metadata   = { name = local.portal_tenants_namespace }
+  })
+  server_side_apply = true
+  field_manager     = "cluster-bootstrap"
+  apply_only        = true
+}
+
+resource "kubernetes_role_v1" "argocd_portal_tenants_sync" {
+  count = local.wire_tenants_repo ? 1 : 0
+
+  metadata {
+    name      = local.argocd_portal_tenants_sync_service_account
+    namespace = local.portal_tenants_namespace
+  }
+
+  # One rule per API group.
+  dynamic "rule" {
+    for_each = { for k in local.portal_tenants_namespaced_kinds : k.group => k.resource... }
+    content {
+      api_groups = [rule.key]
+      resources  = sort(rule.value)
+      verbs      = local.portal_tenants_sync_verbs
+    }
+  }
+
+  depends_on = [kubectl_manifest.portal_tenants_namespace]
+}
+
+resource "kubernetes_role_binding_v1" "argocd_portal_tenants_sync" {
+  count = local.wire_tenants_repo ? 1 : 0
+
+  metadata {
+    name      = local.argocd_portal_tenants_sync_service_account
+    namespace = local.portal_tenants_namespace
+  }
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "Role"
+    name      = kubernetes_role_v1.argocd_portal_tenants_sync[0].metadata[0].name
+  }
+  subject {
+    kind      = "ServiceAccount"
+    name      = kubernetes_service_account_v1.argocd_portal_tenants_sync[0].metadata[0].name
+    namespace = kubernetes_service_account_v1.argocd_portal_tenants_sync[0].metadata[0].namespace
+  }
+}
+
+resource "kubernetes_cluster_role_v1" "argocd_portal_tenants_sync" {
+  count = local.wire_tenants_repo ? 1 : 0
+
+  metadata {
+    name = local.argocd_portal_tenants_sync_service_account
+  }
+
+  dynamic "rule" {
+    for_each = { for k in local.portal_tenants_cluster_kinds : k.group => k.resource... }
+    content {
+      api_groups = [rule.key]
+      resources  = sort(rule.value)
+      verbs      = local.portal_tenants_sync_verbs
+    }
+  }
+}
+
+resource "kubernetes_cluster_role_binding_v1" "argocd_portal_tenants_sync" {
+  count = local.wire_tenants_repo ? 1 : 0
+
+  metadata {
+    name = local.argocd_portal_tenants_sync_service_account
+  }
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "ClusterRole"
+    name      = kubernetes_cluster_role_v1.argocd_portal_tenants_sync[0].metadata[0].name
+  }
+  subject {
+    kind      = "ServiceAccount"
+    name      = kubernetes_service_account_v1.argocd_portal_tenants_sync[0].metadata[0].name
+    namespace = kubernetes_service_account_v1.argocd_portal_tenants_sync[0].metadata[0].namespace
+  }
+}
+
+################################################################################
 # argocd-server may impersonate the sync identities, and nothing else
 #
 # Once the switch is on, argocd-server reads and acts on live objects as the same
@@ -248,11 +417,11 @@ resource "kubernetes_cluster_role_v1" "argocd_server_sync_impersonation" {
     api_groups = [""]
     resources  = ["serviceaccounts"]
     verbs      = ["impersonate"]
-    resource_names = [
+    resource_names = concat([
       local.argocd_tenant_sync_service_account,
       local.argocd_platform_sync_service_account,
       local.argocd_app_of_apps_sync_service_account,
-    ]
+    ], local.wire_tenants_repo ? [local.argocd_portal_tenants_sync_service_account] : [])
   }
 }
 

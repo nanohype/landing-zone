@@ -594,6 +594,154 @@ run "argocd_server_may_impersonate_only_the_sync_identities" {
   }
 }
 
+# portal-tenants: on a cluster wired to the tenants repository, eks-gitops'
+# portal-tenants Applications get a project of their own. It admits the tenant
+# chart's eight kinds, from that repository alone, with Tenant the only
+# cluster-scoped one, into eks-agent-platform alone. A sync through it runs as an
+# identity that can write the namespaced kinds in eks-agent-platform, and
+# Tenants, and nothing else.
+run "the_portal_tenants_project_admits_only_the_tenant_charts_kinds" {
+  command = plan
+
+  variables {
+    tenants_repo_url = "git@github.com:nanohype/tenants.git"
+  }
+
+  assert {
+    condition = (
+      yamldecode(kubectl_manifest.argocd_project["portal-tenants"].yaml_body).spec.sourceRepos == ["git@github.com:nanohype/tenants.git"] &&
+      yamldecode(kubectl_manifest.argocd_project["portal-tenants"].yaml_body).spec.clusterResourceWhitelist == [{ group = "platform.nanohype.dev", kind = "Tenant" }]
+    )
+    error_message = "The portal-tenants project must take sources from the tenants repository alone, and admit Tenant as its only cluster-scoped kind."
+  }
+
+  assert {
+    condition = toset([for k in yamldecode(kubectl_manifest.argocd_project["portal-tenants"].yaml_body).spec.namespaceResourceWhitelist : "${k.group}/${k.kind}"]) == toset([
+      "platform.nanohype.dev/Platform",
+      "governance.nanohype.dev/BudgetPolicy",
+      "governance.nanohype.dev/EvalSuite",
+      "governance.nanohype.dev/SLOPolicy",
+      "agents.nanohype.dev/ModelGateway",
+      "agents.nanohype.dev/AgentFleet",
+      "agents.nanohype.dev/SandboxPool",
+    ])
+    error_message = "The portal-tenants project must admit exactly the tenant chart's seven namespaced kinds."
+  }
+
+  assert {
+    condition = (
+      [for d in yamldecode(kubectl_manifest.argocd_project["portal-tenants"].yaml_body).spec.destinations : "${d.server} ${d.namespace}"] == ["https://kubernetes.default.svc eks-agent-platform"] &&
+      [for e in yamldecode(kubectl_manifest.argocd_project["portal-tenants"].yaml_body).spec.destinationServiceAccounts : "${e.server} ${e.namespace} ${e.defaultServiceAccount}"] == ["https://kubernetes.default.svc eks-agent-platform argocd:argocd-portal-tenants-sync"]
+    )
+    error_message = "The portal-tenants project must admit eks-agent-platform alone, and sync there as argocd-portal-tenants-sync."
+  }
+
+  # The namespaced kinds through a Role in eks-agent-platform, with exactly the
+  # verbs a sync uses.
+  assert {
+    condition = (
+      kubernetes_role_v1.argocd_portal_tenants_sync[0].metadata[0].namespace == "eks-agent-platform" &&
+      toset(flatten([
+        for r in kubernetes_role_v1.argocd_portal_tenants_sync[0].rule : [for res in r.resources : "${one(r.api_groups)}/${res}"]
+        ])) == toset([
+        "platform.nanohype.dev/platforms",
+        "governance.nanohype.dev/budgetpolicies",
+        "governance.nanohype.dev/evalsuites",
+        "governance.nanohype.dev/slopolicies",
+        "agents.nanohype.dev/modelgateways",
+        "agents.nanohype.dev/agentfleets",
+        "agents.nanohype.dev/sandboxpools",
+      ]) &&
+      alltrue([
+        for r in kubernetes_role_v1.argocd_portal_tenants_sync[0].rule :
+        length(r.api_groups) == 1 && toset(r.verbs) == toset(["get", "list", "watch", "create", "update", "patch", "delete"])
+      ])
+    )
+    error_message = "argocd-portal-tenants-sync's Role must sit in eks-agent-platform and hold the tenant chart's seven namespaced resources, each with get, list, watch, create, update, patch and delete, and nothing else."
+  }
+
+  # Tenant alone through the ClusterRole, with the same verbs.
+  assert {
+    condition = (
+      length(kubernetes_cluster_role_v1.argocd_portal_tenants_sync[0].rule) == 1 &&
+      tolist(kubernetes_cluster_role_v1.argocd_portal_tenants_sync[0].rule[0].api_groups) == tolist(["platform.nanohype.dev"]) &&
+      tolist(kubernetes_cluster_role_v1.argocd_portal_tenants_sync[0].rule[0].resources) == tolist(["tenants"]) &&
+      toset(kubernetes_cluster_role_v1.argocd_portal_tenants_sync[0].rule[0].verbs) == toset(["get", "list", "watch", "create", "update", "patch", "delete"])
+    )
+    error_message = "argocd-portal-tenants-sync's ClusterRole must hold Tenants alone, with get, list, watch, create, update, patch and delete."
+  }
+
+  assert {
+    condition = (
+      kubernetes_role_binding_v1.argocd_portal_tenants_sync[0].metadata[0].namespace == "eks-agent-platform" &&
+      kubernetes_role_binding_v1.argocd_portal_tenants_sync[0].role_ref[0].kind == "Role" &&
+      kubernetes_role_binding_v1.argocd_portal_tenants_sync[0].role_ref[0].name == kubernetes_role_v1.argocd_portal_tenants_sync[0].metadata[0].name &&
+      kubernetes_role_binding_v1.argocd_portal_tenants_sync[0].subject[0].name == "argocd-portal-tenants-sync" &&
+      kubernetes_role_binding_v1.argocd_portal_tenants_sync[0].subject[0].namespace == "argocd" &&
+      kubernetes_cluster_role_binding_v1.argocd_portal_tenants_sync[0].role_ref[0].name == kubernetes_cluster_role_v1.argocd_portal_tenants_sync[0].metadata[0].name &&
+      kubernetes_cluster_role_binding_v1.argocd_portal_tenants_sync[0].subject[0].name == "argocd-portal-tenants-sync" &&
+      kubernetes_cluster_role_binding_v1.argocd_portal_tenants_sync[0].subject[0].namespace == "argocd"
+    )
+    error_message = "argocd-portal-tenants-sync must be bound to its Role in eks-agent-platform and to its ClusterRole: an identity with no grants fails every portal-tenants sync once impersonation is on."
+  }
+
+  # The Role needs eks-agent-platform before the operator's Application creates
+  # it. It is applied by name alone, server-side, and never deleted: the
+  # operator's Application owns its labels, and the operator what it holds.
+  assert {
+    condition = (
+      yamldecode(kubectl_manifest.portal_tenants_namespace[0].yaml_body).kind == "Namespace" &&
+      yamldecode(kubectl_manifest.portal_tenants_namespace[0].yaml_body).metadata == { name = "eks-agent-platform" } &&
+      kubectl_manifest.portal_tenants_namespace[0].apply_only == true &&
+      kubectl_manifest.portal_tenants_namespace[0].server_side_apply == true
+    )
+    error_message = "eks-agent-platform must be applied by name alone, server-side, and never deleted, so the operator's Application keeps its labels and nothing here can take the operator down with it."
+  }
+}
+
+# A cluster that pulls no tenants repository runs no portal-tenants Application,
+# so it holds no project, no identity and no grant for one.
+run "no_tenants_repo_declares_no_portal_tenants_project" {
+  command = plan
+
+  assert {
+    condition = (
+      !contains(keys(kubectl_manifest.argocd_project), "portal-tenants") &&
+      length(kubernetes_service_account_v1.argocd_portal_tenants_sync) == 0 &&
+      length(kubectl_manifest.portal_tenants_namespace) == 0 &&
+      length(kubernetes_role_v1.argocd_portal_tenants_sync) == 0 &&
+      length(kubernetes_role_binding_v1.argocd_portal_tenants_sync) == 0 &&
+      length(kubernetes_cluster_role_v1.argocd_portal_tenants_sync) == 0 &&
+      length(kubernetes_cluster_role_binding_v1.argocd_portal_tenants_sync) == 0
+    )
+    error_message = "With tenants_repo_url unset, cluster-bootstrap must declare no portal-tenants project and create no identity or grant for it."
+  }
+}
+
+# On a wired cluster, argocd-server may impersonate portal-tenants' identity too,
+# and still nothing the projects do not name.
+run "argocd_server_may_impersonate_the_portal_tenants_identity" {
+  command = plan
+
+  variables {
+    tenants_repo_url                  = "git@github.com:nanohype/tenants.git"
+    argocd_sync_impersonation_enabled = true
+  }
+
+  assert {
+    condition = (
+      contains(kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].rule[0].resource_names, "argocd-portal-tenants-sync") &&
+      toset(kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].rule[0].resource_names) == toset(flatten([
+        for name, m in kubectl_manifest.argocd_project : [
+          for e in yamldecode(m.yaml_body).spec.destinationServiceAccounts :
+          element(split(":", e.defaultServiceAccount), length(split(":", e.defaultServiceAccount)) - 1)
+        ]
+      ]))
+    )
+    error_message = "On a cluster wired to the tenants repository, argocd-server's impersonate grant must name argocd-portal-tenants-sync with the other sync identities, and nothing the projects do not name."
+  }
+}
+
 # The switch ships off, and enforcement is written out on. Off, argocd-server holds
 # no impersonate grant: nothing impersonates, so the grant would be a right nothing
 # uses.
