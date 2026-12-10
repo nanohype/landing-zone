@@ -594,6 +594,119 @@ run "argocd_server_may_impersonate_only_the_sync_identities" {
   }
 }
 
+# portal-tenants: on a cluster wired to the tenants repository, eks-gitops'
+# portal-tenants Applications get a project of their own. It admits the tenant
+# chart's eight kinds, from that repository alone, with Tenant the only
+# cluster-scoped one, into the chart's control-plane namespaces. A sync through it
+# runs as an identity that can write those kinds and nothing else.
+run "the_portal_tenants_project_admits_only_the_tenant_charts_kinds" {
+  command = plan
+
+  variables {
+    tenants_repo_url = "git@github.com:nanohype/tenants.git"
+  }
+
+  assert {
+    condition = (
+      yamldecode(kubectl_manifest.argocd_project["portal-tenants"].yaml_body).spec.sourceRepos == ["git@github.com:nanohype/tenants.git"] &&
+      yamldecode(kubectl_manifest.argocd_project["portal-tenants"].yaml_body).spec.clusterResourceWhitelist == [{ group = "platform.nanohype.dev", kind = "Tenant" }]
+    )
+    error_message = "The portal-tenants project must take sources from the tenants repository alone, and admit Tenant as its only cluster-scoped kind."
+  }
+
+  assert {
+    condition = toset([for k in yamldecode(kubectl_manifest.argocd_project["portal-tenants"].yaml_body).spec.namespaceResourceWhitelist : "${k.group}/${k.kind}"]) == toset([
+      "platform.nanohype.dev/Platform",
+      "governance.nanohype.dev/BudgetPolicy",
+      "governance.nanohype.dev/EvalSuite",
+      "governance.nanohype.dev/SLOPolicy",
+      "agents.nanohype.dev/ModelGateway",
+      "agents.nanohype.dev/AgentFleet",
+      "agents.nanohype.dev/SandboxPool",
+    ])
+    error_message = "The portal-tenants project must admit exactly the tenant chart's seven namespaced kinds."
+  }
+
+  assert {
+    condition = (
+      [for d in yamldecode(kubectl_manifest.argocd_project["portal-tenants"].yaml_body).spec.destinations : "${d.server} ${d.namespace}"] == ["https://kubernetes.default.svc eks-agent-platform", "https://kubernetes.default.svc eap-tenant-*"] &&
+      [for e in yamldecode(kubectl_manifest.argocd_project["portal-tenants"].yaml_body).spec.destinationServiceAccounts : "${e.namespace} ${e.defaultServiceAccount}"] == ["eks-agent-platform argocd:argocd-portal-tenants-sync", "eap-tenant-* argocd:argocd-portal-tenants-sync"]
+    )
+    error_message = "The portal-tenants project must admit the chart's control-plane namespaces alone, eks-agent-platform and eap-tenant-*, and sync to each as argocd-portal-tenants-sync."
+  }
+
+  assert {
+    condition = (
+      toset(flatten([
+        for r in kubernetes_cluster_role_v1.argocd_portal_tenants_sync[0].rule : [for res in r.resources : "${one(r.api_groups)}/${res}"]
+        ])) == toset([
+        "platform.nanohype.dev/tenants",
+        "platform.nanohype.dev/platforms",
+        "governance.nanohype.dev/budgetpolicies",
+        "governance.nanohype.dev/evalsuites",
+        "governance.nanohype.dev/slopolicies",
+        "agents.nanohype.dev/modelgateways",
+        "agents.nanohype.dev/agentfleets",
+        "agents.nanohype.dev/sandboxpools",
+      ]) &&
+      alltrue([
+        for r in kubernetes_cluster_role_v1.argocd_portal_tenants_sync[0].rule :
+        length(r.api_groups) == 1 && !contains(r.verbs, "*") && !contains(r.resources, "*") && !contains(r.api_groups, "*")
+      ])
+    )
+    error_message = "argocd-portal-tenants-sync must hold the tenant chart's eight resources and nothing else, with no wildcard."
+  }
+
+  assert {
+    condition = (
+      kubernetes_cluster_role_binding_v1.argocd_portal_tenants_sync[0].role_ref[0].name == kubernetes_cluster_role_v1.argocd_portal_tenants_sync[0].metadata[0].name &&
+      kubernetes_cluster_role_binding_v1.argocd_portal_tenants_sync[0].subject[0].name == "argocd-portal-tenants-sync" &&
+      kubernetes_cluster_role_binding_v1.argocd_portal_tenants_sync[0].subject[0].namespace == "argocd"
+    )
+    error_message = "argocd-portal-tenants-sync must be bound to its ClusterRole: an identity with no grants fails every portal-tenants sync once impersonation is on."
+  }
+}
+
+# A cluster that pulls no tenants repository runs no portal-tenants Application,
+# so it holds no project and no identity for one.
+run "no_tenants_repo_declares_no_portal_tenants_project" {
+  command = plan
+
+  assert {
+    condition = (
+      !contains(keys(kubectl_manifest.argocd_project), "portal-tenants") &&
+      length(kubernetes_service_account_v1.argocd_portal_tenants_sync) == 0 &&
+      length(kubernetes_cluster_role_v1.argocd_portal_tenants_sync) == 0 &&
+      length(kubernetes_cluster_role_binding_v1.argocd_portal_tenants_sync) == 0
+    )
+    error_message = "With tenants_repo_url unset, cluster-bootstrap must declare no portal-tenants project and create no identity for it."
+  }
+}
+
+# On a wired cluster, argocd-server may impersonate portal-tenants' identity too,
+# and still nothing the projects do not name.
+run "argocd_server_may_impersonate_the_portal_tenants_identity" {
+  command = plan
+
+  variables {
+    tenants_repo_url                  = "git@github.com:nanohype/tenants.git"
+    argocd_sync_impersonation_enabled = true
+  }
+
+  assert {
+    condition = (
+      contains(kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].rule[0].resource_names, "argocd-portal-tenants-sync") &&
+      toset(kubernetes_cluster_role_v1.argocd_server_sync_impersonation[0].rule[0].resource_names) == toset(flatten([
+        for name, m in kubectl_manifest.argocd_project : [
+          for e in yamldecode(m.yaml_body).spec.destinationServiceAccounts :
+          element(split(":", e.defaultServiceAccount), length(split(":", e.defaultServiceAccount)) - 1)
+        ]
+      ]))
+    )
+    error_message = "On a cluster wired to the tenants repository, argocd-server's impersonate grant must name argocd-portal-tenants-sync with the other sync identities, and nothing the projects do not name."
+  }
+}
+
 # The switch ships off, and enforcement is written out on. Off, argocd-server holds
 # no impersonate grant: nothing impersonates, so the grant would be a right nothing
 # uses.

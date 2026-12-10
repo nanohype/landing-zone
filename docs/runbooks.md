@@ -539,7 +539,8 @@ The switch and eks-gitops' tenant admission rules close different holes, so neit
 **(a) Every AppProject an Application syncs through names an identity.**
 - `cluster-bootstrap`'s own projects do, and its tests hold them to it:
   - `platform` names `argocd-sync` for `tenants-*` destinations, then `argocd:argocd-platform-sync` for every other destination;
-  - `app-of-apps` names `argocd:argocd-app-of-apps-sync`.
+  - `app-of-apps` names `argocd:argocd-app-of-apps-sync`;
+  - `portal-tenants`, on a cluster wired to the tenants repository, names `argocd:argocd-portal-tenants-sync` for `eks-agent-platform` and `eap-tenant-*`.
 - The eks-agent-platform operator's per-Platform projects do from the release carrying EAP #409.
 - Any other project must name one before the switch.
 
