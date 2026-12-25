@@ -152,7 +152,7 @@ def main() -> int:
 
     failures: list[str] = []
 
-    refused = {
+    refused: dict[str, tuple[dict[str, str | bool], str]] = {
         "a missing sibling repository": ({"siblings": False}, "eks-agent-platform not found"),
         "credentials for another account": ({"caller": "111111111111"}, "creds are for"),
         "a cluster that already exists": ({"standing": True}, "already exists"),
