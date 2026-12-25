@@ -1423,7 +1423,7 @@ jobs:
   # Aurora cluster, cache, table, bucket and queue a tenant declares — was in
   # neither its apply list nor its destroy loop, so the check reported clean over
   # a whole resource class it had never looked at. Every other guard script
-  # inspects component internals; none reads e2e.sh, and none compares its
+  # inspects component internals or the teardown's aim, and none compares its
   # component list against the leaves that exist.
   e2e-covers-leaves:
     name: E2E Covers Every Live Leaf
@@ -1437,6 +1437,23 @@ jobs:
         with:
           python-version: "3.12"
       - run: python3 scripts/check-e2e-covers-leaves.py
+
+  # That same teardown runs unattended with -auto-approve and deletes every
+  # Platform on the cluster kubectl points at. This runs e2e.sh with fake
+  # commands and fails if a refused run destroys anything, or if a failed one
+  # reaches a cluster it did not create.
+  e2e-teardown-scope:
+    name: E2E Destroys Only What It Created
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: python3 scripts/check-e2e-teardown-scope.py
 
   # The repository is public, and so are these workflows' logs. A GitHub
   # variable is never masked, and the runner prints it in the env block of
@@ -1785,6 +1802,7 @@ jobs:
         role-boundaries,
         tenant-schema-readers,
         e2e-covers-leaves,
+        e2e-teardown-scope,
         workflow-id-masking,
         refuse-inherited-config,
         plan,

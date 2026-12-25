@@ -7,8 +7,10 @@
 # Triggered BY HAND ONLY (task e2e / the workflow_dispatch button) — never on a
 # schedule — because each run provisions real, billable AWS (EKS + NAT +
 # Graviton nodes, roughly $0.30-0.60 for the ~30-45 min run). Teardown runs from
-# an EXIT trap, so a failing step or Ctrl-C still tears everything down, and its
-# zero-billable check fails the run and names anything left billing. A trap does
+# an EXIT trap, set once every check before the first apply has passed: a run
+# refused by one of them destroys no infrastructure, and a failing step or Ctrl-C
+# after them still tears everything down. The teardown's zero-billable check
+# fails the run and names anything left billing. A trap does
 # not outlast its process: a workflow run cancelled or stopped by its timeout is
 # killed long before a teardown this size finishes, so check the account after
 # one.
@@ -53,6 +55,12 @@ EAP_DIR="${E2E_EKS_AGENT_PLATFORM_DIR:-$(cd "$LZ_DIR/../eks-agent-platform" 2>/d
 CLOUDGOV_DIR="${E2E_CLOUDGOV_DIR:-$(cd "$LZ_DIR/../cloudgov" 2>/dev/null && pwd || echo /nonexistent)}"
 BASE="$LZ_DIR/live/aws/$ACCOUNT_DIR/$REGION/$ENVIRONMENT"
 WORK="$(mktemp -d)"
+# Until the teardown trap replaces it, an exit removes the work directory alone.
+trap 'rm -rf "$WORK"' EXIT
+# The run's own kubeconfig, which only `aws eks update-kubeconfig --name $CLUSTER`
+# writes. The teardown deletes every Platform on the cluster kubectl points at,
+# so kubectl must have no way to reach the caller's current context.
+export KUBECONFIG="$WORK/kubeconfig"
 TENANTS_MAP="$LZ_DIR/$TENANTS_MAP_REL"
 RESULT="FAILED"
 
@@ -311,30 +319,34 @@ teardown() {
         python3 "$LZ_DIR/scripts/deadline.py" 120 git push -q origin HEAD:main
     ) 2>/dev/null || true
   fi
-  kubectl -n argocd delete application "portal-tenants-$CLUSTER" --cascade=foreground --timeout=120s 2>/dev/null || true
-  # Stop every Application's automated sync before deleting the CRs they manage.
-  # selfHeal would otherwise recreate a Platform mid-delete, and the operator's
-  # finalizer never completes against a CR that keeps coming back. Clearing
-  # syncPolicy disables the automation without deleting anything ArgoCD manages,
-  # which a cascading delete of the Applications would.
-  kubectl -n argocd patch applications --all --type merge -p '{"spec":{"syncPolicy":null}}' >/dev/null 2>&1 || true
-  # Delete EVERY Platform, not just this run's.
-  #
-  # The operator reaps a tenant's AWS identity from a finalizer, so that only
-  # happens for a CR deleted while the operator is still running — which is here,
-  # before the cluster goes.
-  #
-  # ALL Platforms, not just this run's: the gitops catalog deploys Platforms of
-  # its own (an `ops` Platform arrives with the addon catalog), and a Platform no
-  # e2e created is still one whose tenant and session roles outlive the cluster.
-  # Those roles then hold the tenant-baseline managed policy, which cannot be
-  # deleted while a role has it attached — so a Platform left behind here fails
-  # the agent-iam destroy later, several steps from the cause.
-  #
-  # Deleting the CRs is the mechanism; the IAM sweep in reap_cluster_orphans is
-  # the fallback for when the operator is already gone. The sweep alone cannot
-  # cover this, because it runs after the destroy loop that agent-iam is in.
-  kubectl delete platform --all -A --wait=true --timeout=300s 2>/dev/null || true
+  # An empty kubeconfig means this run never reached a cluster, so there is
+  # nothing in one to delete.
+  if [ -s "$KUBECONFIG" ]; then
+    kubectl -n argocd delete application "portal-tenants-$CLUSTER" --cascade=foreground --timeout=120s 2>/dev/null || true
+    # Stop every Application's automated sync before deleting the CRs they manage.
+    # selfHeal would otherwise recreate a Platform mid-delete, and the operator's
+    # finalizer never completes against a CR that keeps coming back. Clearing
+    # syncPolicy disables the automation without deleting anything ArgoCD manages,
+    # which a cascading delete of the Applications would.
+    kubectl -n argocd patch applications --all --type merge -p '{"spec":{"syncPolicy":null}}' >/dev/null 2>&1 || true
+    # Delete EVERY Platform, not just this run's.
+    #
+    # The operator reaps a tenant's AWS identity from a finalizer, so that only
+    # happens for a CR deleted while the operator is still running — which is here,
+    # before the cluster goes.
+    #
+    # ALL Platforms, not just this run's: the gitops catalog deploys Platforms of
+    # its own (an `ops` Platform arrives with the addon catalog), and a Platform no
+    # e2e created is still one whose tenant and session roles outlive the cluster.
+    # Those roles then hold the tenant-baseline managed policy, which cannot be
+    # deleted while a role has it attached — so a Platform left behind here fails
+    # the agent-iam destroy later, several steps from the cause.
+    #
+    # Deleting the CRs is the mechanism; the IAM sweep in reap_cluster_orphans is
+    # the fallback for when the operator is already gone. The sweep alone cannot
+    # cover this, because it runs after the destroy loop that agent-iam is in.
+    kubectl delete platform --all -A --wait=true --timeout=300s 2>/dev/null || true
+  fi
   # Whatever the finalizers did not cover — including roles from an earlier run,
   # whose Platform CRs are long gone — must go before agent-iam is destroyed.
   reap_operator_roles
@@ -445,14 +457,14 @@ teardown() {
   fi
   if [ -n "$leak" ]; then
     echo -e "\n\033[1;31m!!! BILLABLE RESOURCES REMAIN — MANUAL CLEANUP REQUIRED (see above) !!!\033[0m" >&2
-    echo "    Re-run 'task e2e' (teardown is idempotent) or clear them in the console." >&2
+    echo "    Destroy what is left with the Destroy workflow or in the console. A new" >&2
+    echo "    run refuses to start while the cluster $CLUSTER exists." >&2
     RESULT="FAILED"
   fi
   # No account.hcl to restore: the real account id is injected through
   # TERRAGRUNT_ACCOUNT_ID rather than written into the tracked file.
   if [ "$RESULT" = PASSED ]; then echo -e "\n\033[1;32mE2E PASSED\033[0m"; else echo -e "\n\033[1;31mE2E FAILED\033[0m"; exit 1; fi
 }
-trap teardown EXIT
 
 # --- 0. preflight -----------------------------------------------------------
 log "PREFLIGHT"
@@ -460,8 +472,16 @@ log "PREFLIGHT"
 [ -d "$CLOUDGOV_DIR" ] || die "cloudgov not found at $CLOUDGOV_DIR (set E2E_CLOUDGOV_DIR)"
 acct=$(aws sts get-caller-identity --query Account --output text)
 [ "$acct" = "$E2E_ACCOUNT_ID" ] || die "creds are for $acct, expected $E2E_ACCOUNT_ID"
-aws eks describe-cluster --name "$CLUSTER" --region "$REGION" >/dev/null 2>&1 &&
+# Only EKS saying the cluster is not there counts as absent. A throttled, denied
+# or unreachable call is no answer, and a run that read it as absent would apply
+# over a standing cluster and then destroy it.
+if found=$(aws eks describe-cluster --name "$CLUSTER" --region "$REGION" --query 'cluster.name' --output text 2>&1); then
   die "cluster $CLUSTER already exists — refusing to clobber. Tear it down first."
+fi
+case "$found" in
+  *ResourceNotFoundException*) ;;
+  *) die "could not tell whether cluster $CLUSTER exists — refusing to start: ${found%%:*}" ;;
+esac
 # Reap any orphaned EKS control-plane log group left by a prior run's teardown
 # (EKS leaves /aws/eks/<cluster>/cluster on destroy; a fresh apply fails creating
 # it with "already exists"). Idempotent — a no-op when there's nothing to reap.
@@ -604,6 +624,11 @@ echo "  monitoring annotations disabled (managed-monitoring and cluster-addons a
 # The two overrides above turn off every read of what they publish, and so does
 # the development leaf's enable_ses_sending = false, which holds tenant-substrate
 # from reading dns's domain; the apply order below satisfies the rest.
+
+# From here the run creates what the teardown destroys. Set any earlier, the trap
+# would answer a refusal above, "cluster already exists" included, by destroying
+# the very thing the refusal protects.
+trap teardown EXIT
 
 log "APPLY network"; tg network apply -auto-approve
 log "APPLY cluster (~15-25m)"; tg cluster apply -auto-approve

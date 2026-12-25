@@ -329,6 +329,17 @@ def mutations() -> list[Mutation]:
             marker=token("check-e2e-covers-leaves.py"),
         ),
         Mutation(
+            "check-e2e-teardown-scope.py",
+            "the e2e teardown is armed ahead of the refusals that protect a standing cluster",
+            lambda t: _edit(
+                t,
+                "scripts/e2e.sh",
+                'log "PREFLIGHT"\n',
+                "trap teardown EXIT  # " + token("check-e2e-teardown-scope.py") + '\nlog "PREFLIGHT"\n',
+            ),
+            marker=token("check-e2e-teardown-scope.py"),
+        ),
+        Mutation(
             "check-engine-version-pins.py",
             "a managed-engine version is pinned to a minor AWS can withdraw",
             lambda t: _append(
