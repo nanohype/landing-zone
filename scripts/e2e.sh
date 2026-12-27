@@ -323,6 +323,40 @@ scaffold_tenants() {
   done
 }
 
+# Refuse unless this account can already use every model the agent's gateway names.
+#
+# The first call to a model subscribes the account through AWS Marketplace, which
+# takes rights the agent's tenant role does not have. In an account that has never
+# used the model, the run would learn that at its first question, most of an hour
+# in. It only reads: subscribing changes the account, so that is the owner's to do.
+# A good answer is necessary and not sufficient, since AWS can still refuse a call.
+require_models() {
+  local models model state
+  models=$(sed -nE 's/^ *modelId: *"?([^" #]+).*/\1/p' "$WORK/$AGENT/infra/platform.yaml")
+  [ -n "$models" ] || die "$AGENT's platform.yaml names no modelId, so there is no model to check"
+  for model in $models; do
+    # An inference profile is the model's id behind a geography. The API takes the
+    # model's id alone.
+    model=$(printf '%s' "$model" | sed -E 's/^(us|us-gov|eu|apac|jp|au|ca|global)\.//')
+    state=$(aws bedrock get-foundation-model-availability --region "$REGION" --model-id "$model" \
+      --query '[agreementAvailability.status, authorizationStatus, entitlementAvailability, regionAvailability]' \
+      --output text 2>&1) ||
+      die "could not tell whether this account can use $model — refusing to start: $(printf '%s' "$state" | tail -1)"
+    state=$(printf '%s' "$state" | tr '\t' ' ')
+    case "$state" in
+      "AVAILABLE AUTHORIZED AVAILABLE AVAILABLE") echo "  this account can use $model in $REGION" ;;
+      PENDING\ *) die "this account's agreement for $model is still pending. Start the run again once it is AVAILABLE." ;;
+      NOT_AVAILABLE\ *)
+        die "this account has no agreement for $model. Someone with AWS Marketplace rights calls the model once in this account and in $REGION; then the run can start again."
+        ;;
+      *AVAILABLE*AVAILABLE*)
+        die "this account cannot use $model in $REGION (agreement, authorization, entitlement, region: $state). Calling the model once is not known to fix this; ask AWS Support."
+        ;;
+      *) die "could not tell whether this account can use $model — refusing to start: the answer was '$state'" ;;
+    esac
+  done
+}
+
 # Both images, for the nodes' architecture, into the local docker.
 build_images() {
   local limit
@@ -783,6 +817,7 @@ echo "  account $acct OK; region $REGION clean; tenant=$TENANT"
 # Before the first apply, so a catalog that does not scaffold costs nothing.
 log "SCAFFOLD $SERVICE and $AGENT from the catalog at $CATALOG_REF"
 scaffold_tenants
+require_models
 
 # --- 1. substrate -----------------------------------------------------------
 log "ACCOUNT + BACKEND"

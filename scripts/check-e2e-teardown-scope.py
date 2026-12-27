@@ -12,10 +12,11 @@ The copy sits in a scratch tree. Every command that could reach an account or a
 cluster is a fake, first on a PATH that otherwise holds only the system's own
 folders, and the check refuses to start unless each name resolves to its fake.
 
-Seven runs:
+Nine runs:
 
   refused   a missing sibling repository, credentials for another account, a cluster
-            that already exists, and a cluster lookup that gives no answer. None may
+            that already exists, a cluster lookup that gives no answer, a model the
+            account cannot use, and a model lookup that gives no answer. None may
             call terragrunt, or kubectl, at all.
   early     the first apply fails. The teardown destroys every root, and kubectl is
             not called, since no cluster was reached.
@@ -63,6 +64,10 @@ FAKES = {
     if [ -e "$FAKE_CLUSTER_UP" ]; then echo "development-platform"; exit 0; fi
     echo "An error occurred ($FAKE_LOOKUP_ERROR) when calling the DescribeCluster operation: fake" >&2
     exit 254 ;;
+  "bedrock get-foundation-model-availability")
+    [ "$FAKE_MODEL" = unanswered ] && { echo "An error occurred (ThrottlingException): fake" >&2; exit 254; }
+    case " $* " in *" --model-id anthropic.fake-model "*) ;; *) echo "not a plain model id: $*" >&2; exit 254 ;; esac
+    printf '%s\\tAUTHORIZED\\tAVAILABLE\\tAVAILABLE\\n' "$FAKE_MODEL" ;;
   "eks update-kubeconfig") echo "fake" >"$KUBECONFIG" ;;
 esac
 """,
@@ -91,7 +96,7 @@ exit 0
 done
 mkdir -p "$out/infra/chart" "$out/chart"
 for f in Dockerfile infra/platform.yaml platform.yaml infra/chart/values-development.yaml chart/values-development.yaml; do
-  : >"$out/$f"
+  echo "      modelId: us.anthropic.fake-model" >"$out/$f"
 done
 """,
     # git is real but for a clone, which would reach the network.
@@ -162,6 +167,7 @@ def run(work: pathlib.Path, **case: str | bool) -> tuple[int, list[str], str, st
             "FAKE_CLUSTER_UP": str(cluster_up),
             "FAKE_LOOKUP_ERROR": str(case.get("lookup", "ResourceNotFoundException")),
             "FAKE_FAILS_AT": str(case.get("fails_at", "network")),
+            "FAKE_MODEL": str(case.get("model", "AVAILABLE")),
             "E2E_RUN_MINUTES": str(case.get("minutes", "90")),
         },
         stdin=subprocess.DEVNULL,
@@ -185,7 +191,9 @@ def main() -> int:
         "a missing sibling repository": ({"siblings": False}, "eks-agent-platform not found"),
         "credentials for another account": ({"caller": "111111111111"}, "creds are for"),
         "a cluster that already exists": ({"standing": True}, "already exists"),
-        "a cluster lookup with no answer": ({"lookup": "ThrottlingException"}, "could not tell"),
+        "a cluster lookup with no answer": ({"lookup": "ThrottlingException"}, "could not tell whether cluster"),
+        "a model the account cannot use": ({"model": "NOT_AVAILABLE"}, "calls the model once"),
+        "a model lookup with no answer": ({"model": "unanswered"}, "could not tell whether this account can use"),
     }
     for what, (case, says) in refused.items():
         with tempfile.TemporaryDirectory() as d:

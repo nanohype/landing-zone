@@ -504,8 +504,8 @@ run builds their images for arm64 and pushes them to an ECR repository of its ow
 `<cluster>-e2e`, which the teardown deletes. The cloudgov audit covers every
 Platform on the cluster, so the run waits for all of them first, and a failure
 names what the audit's exit code means: 2 for findings, 3 for something it could
-not check. The run refuses to start if the credentials are for another account
-or the cluster already exists, and a refused run destroys no infrastructure. From
+not check. The run refuses to start if the credentials are for another account,
+the account cannot use the agent's model, or the cluster already exists, and a refused run destroys no infrastructure. From
 the first apply on, teardown runs from an EXIT trap, so a failing step or Ctrl-C
 still tears down, and a zero-billable check at its end fails the run and names anything left
 billing. The run keeps its own kubeconfig and never uses your current kubectl
@@ -521,4 +521,12 @@ E2E_ACCOUNT_ID=<account-id> AWS_PROFILE=workload-<env> task e2e
 It's real, billable AWS (~$0.60-1.20 for a 60-90 min run on the development tree) and is
 **never scheduled** — run it on demand to confirm the whole stack still holds
 together. Besides the tools above it needs Node with npm, and a Docker that builds
-`linux/arm64`. See `scripts/e2e.sh` for the full set of knobs and prerequisites.
+`linux/arm64`.
+
+The account must already have access to the agent's model, Claude Sonnet 5, in the
+run's region. The first call to a model subscribes the account through AWS
+Marketplace, and the agent's own role may not do that. In an account that has never
+used it, someone with Marketplace rights calls the model once; an account new to
+Anthropic's models also submits its use case first. The run checks with
+`aws bedrock get-foundation-model-availability`, and never calls the model or
+subscribes on its own to get access. See `scripts/e2e.sh` for the full set of knobs and prerequisites.
