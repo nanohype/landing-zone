@@ -260,8 +260,9 @@ tasks:
   e2e:
     desc: |
       MANUAL end-to-end on a REAL AWS account: provision -> install operator ->
-      deploy a tenant via GitOps -> assert real-IRSA + cloudgov -> teardown
-      (always, even on failure). Real, billable AWS (~$0.30-0.60/run) — run on
+      deploy a tenant via GitOps -> install a service and an agent from the
+      nanohype catalog -> assert real-IRSA + guardrail + cloudgov -> teardown
+      (always, even on failure). Real, billable AWS (~$0.60-1.20/run) — run on
       demand only, never scheduled. Requires E2E_ACCOUNT_ID; see scripts/e2e.sh
       for the full set of knobs and prereqs.
     cmds:

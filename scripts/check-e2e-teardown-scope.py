@@ -2,7 +2,7 @@
 """The e2e run destroys only what it created.
 
 `scripts/e2e.sh` answers an exit with a teardown that deletes every Platform on the
-cluster kubectl points at and destroys seven roots with `-auto-approve`. Two things
+cluster kubectl points at and destroys eight roots with `-auto-approve`. Two things
 keep that aimed at the run's own cluster: the trap is set only after every refusal
 has had its chance, and kubectl reads a kubeconfig of the run's own. Reading the
 script for those lines would pass a trap set twice or a kubeconfig exported too
@@ -12,7 +12,7 @@ The copy sits in a scratch tree. Every command that could reach an account or a
 cluster is a fake, first on a PATH that otherwise holds only the system's own
 folders, and the check refuses to start unless each name resolves to its fake.
 
-Six runs:
+Seven runs:
 
   refused   a missing sibling repository, credentials for another account, a cluster
             that already exists, and a cluster lookup that gives no answer. None may
@@ -21,6 +21,12 @@ Six runs:
             not called, since no cluster was reached.
   late      the cluster is up and a later apply fails. The teardown deletes the
             Platforms, through the run's kubeconfig and never the caller's.
+  out of time
+            the minutes kept for the teardown are all that is left. Nothing is
+            applied, and the teardown runs.
+
+A failed run also deletes the ECR repository its images go to, and a refused one
+calls neither ECR nor docker.
 
     scripts/check-e2e-teardown-scope.py
 """
@@ -39,6 +45,7 @@ ACCOUNT = "000000000000"
 ROOTS = {
     "network",
     "cluster",
+    "cluster-addons",
     "secrets",
     "bedrock-guardrail",
     "cluster-bootstrap",
@@ -74,6 +81,27 @@ exit 0
     "helm": LOG,
     "go": LOG,
     "curl": LOG + "echo 192.0.2.1\n",
+    "docker": LOG,
+    "npm": LOG,
+    # The scaffold: the files e2e.sh looks for in the directory after -o.
+    "npx": LOG
+    + """while [ $# -gt 0 ]; do
+  [ "$1" = -o ] && out=$2
+  shift
+done
+mkdir -p "$out/infra/chart" "$out/chart"
+for f in Dockerfile infra/platform.yaml platform.yaml infra/chart/values-development.yaml chart/values-development.yaml; do
+  : >"$out/$f"
+done
+""",
+    # git is real but for a clone, which would reach the network.
+    "git": """if [ "$1" = clone ]; then
+  """
+    + LOG
+    + """  exit 0
+fi
+exec /usr/bin/git "$@"
+""",
 }
 
 
@@ -134,6 +162,7 @@ def run(work: pathlib.Path, **case: str | bool) -> tuple[int, list[str], str, st
             "FAKE_CLUSTER_UP": str(cluster_up),
             "FAKE_LOOKUP_ERROR": str(case.get("lookup", "ResourceNotFoundException")),
             "FAKE_FAILS_AT": str(case.get("fails_at", "network")),
+            "E2E_RUN_MINUTES": str(case.get("minutes", "90")),
         },
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -164,7 +193,7 @@ def main() -> int:
         if code == 0 or says not in output:
             failures.append(f"{what}: the run was not refused with '{says}' (exit {code})")
         for call in calls:
-            if call.startswith(("terragrunt ", "kubectl ")):
+            if call.startswith(("terragrunt ", "kubectl ", "docker ")) or " ecr " in call:
                 failures.append(f"{what}: a refused run still called: {call}")
 
     for fails_at in ("network", "cluster-bootstrap"):
@@ -176,6 +205,8 @@ def main() -> int:
         destroyed = {c.split()[0].removeprefix("root=") for c in calls if c.startswith("root=") and c.endswith(" destroy")}
         if destroyed != ROOTS:
             failures.append(f"{what}: the teardown did not destroy {sorted(ROOTS - destroyed)}")
+        if not any(c.startswith("aws ") and " ecr delete-repository " in c for c in calls):
+            failures.append(f"{what}: the teardown left the ECR repository")
         kubectl = [c for c in calls if c.startswith("kubectl ")]
         if fails_at == "network" and kubectl:
             failures.append(f"{what}: no cluster was reached, and kubectl was called: {kubectl[0]}")
@@ -185,12 +216,23 @@ def main() -> int:
             if f"kubeconfig={caller} " in call or "kubeconfig= " in call:
                 failures.append(f"{what}: kubectl read the caller's kubeconfig: {call}")
 
+    with tempfile.TemporaryDirectory() as d:
+        code, calls, output, _ = run(pathlib.Path(d), minutes="32")
+    what = "a run with no time left to apply"
+    if code == 0 or "no time left to apply network" not in output:
+        failures.append(f"{what}: the run did not stop for it (exit {code})")
+    if any(c.startswith("root=") and c.endswith(" apply") for c in calls):
+        failures.append(f"{what}: a root was applied all the same")
+    if {c.split()[0].removeprefix("root=") for c in calls if c.endswith(" destroy")} != ROOTS:
+        failures.append(f"{what}: the teardown did not destroy every root")
+
     if failures:
         print("e2e.sh reaches past the run's own cluster:\n")
         for failure in dict.fromkeys(failures):
             print(f"FAIL  {failure}")
         return 1
-    print(f"✓ e2e.sh: {len(refused)} refusals destroy nothing, and 2 failed runs tear down only their own cluster")
+    print(f"✓ e2e.sh: {len(refused)} refusals destroy nothing, 2 failed runs tear down only their own "
+          "cluster, and a run out of time applies nothing")
     return 0
 
 

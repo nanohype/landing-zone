@@ -53,9 +53,6 @@ ENVIRONMENT = "development"
 # A leaf the e2e run deliberately does not exercise, and why. An entry here is a
 # decision; a leaf missing from both this table and e2e.sh is an accident.
 EXEMPT: dict[str, str] = {
-    "cluster-addons": "ArgoCD installs the addon fleet from eks-gitops once cluster-bootstrap "
-    "runs; the run exercises that path through the operator install rather than by applying "
-    "this leaf directly.",
     "observability": "Cluster-level telemetry wiring. Adds no billable resource the teardown "
     "check cannot already see, and its backends (AMP/Grafana) are account-scoped rather than "
     "created by the run.",
