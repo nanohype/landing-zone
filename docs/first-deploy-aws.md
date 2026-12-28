@@ -494,21 +494,39 @@ logging while one exists: a debug run traces the value of a variable, unmasked. 
 ## End-to-end validation (`task e2e`)
 
 A single manual command provisions a throwaway substrate, installs the operator,
-deploys a tenant via GitOps, asserts tenant-role + cloudgov conformance, and tears
-everything down. The cloudgov audit covers every Platform on the cluster, so the
-run waits for all of them first, and a failure names what the audit's exit code
-means: 2 for findings, 3 for something it could not check. It refuses to start if the credentials are for another account
-or the cluster already exists, and a refused run destroys no infrastructure. From
+deploys a tenant via GitOps, installs a service (`ts-service` with
+`k8s-app-tenant`) and an agent (the `proof-of-concept` composite) from the
+[nanohype catalog](https://github.com/nanohype/nanohype) at one tag, asserts
+tenant-role + cloudgov conformance, and tears everything down. Both apps must
+answer `GET /health`, and the agent must answer a harmless question and have one
+with a made-up US social security number blocked by the platform guardrail. The
+run builds their images for arm64 and pushes them to an ECR repository of its own,
+`<cluster>-e2e`, which the teardown deletes. The cloudgov audit covers every
+Platform on the cluster, so the run waits for all of them first, and a failure
+names what the audit's exit code means: 2 for findings, 3 for something it could
+not check. The run refuses to start if the credentials are for another account,
+the account cannot use the agent's model, or the cluster already exists, and a refused run destroys no infrastructure. From
 the first apply on, teardown runs from an EXIT trap, so a failing step or Ctrl-C
 still tears down, and a zero-billable check at its end fails the run and names anything left
 billing. The run keeps its own kubeconfig and never uses your current kubectl
-context. A run killed outright, such as a cancelled or timed-out
-workflow run, stops before teardown finishes, so check the account after one:
+context. It also keeps its own clock: 58 minutes in, it stops applying and waiting,
+fails, and spends the rest of the workflow's 90 minutes on the teardown. A run
+killed outright, such as a cancelled workflow run, stops before teardown finishes,
+so check the account after one:
 
 ```bash
 E2E_ACCOUNT_ID=<account-id> AWS_PROFILE=workload-<env> task e2e
 ```
 
-It's real, billable AWS (~$0.30-0.60 for a ~30-45 min run on the development tree) and is
+It's real, billable AWS (~$0.60-1.20 for a 60-90 min run on the development tree) and is
 **never scheduled** — run it on demand to confirm the whole stack still holds
-together. See `scripts/e2e.sh` for the full set of knobs and prerequisites.
+together. Besides the tools above it needs Node with npm, and a Docker that builds
+`linux/arm64`.
+
+The account must already have access to the agent's model, Claude Sonnet 5, in the
+run's region. The first call to a model subscribes the account through AWS
+Marketplace, and the agent's own role may not do that. In an account that has never
+used it, someone with Marketplace rights calls the model once; an account new to
+Anthropic's models also submits its use case first. The run checks with
+`aws bedrock get-foundation-model-availability`, and never calls the model or
+subscribes on its own to get access. See `scripts/e2e.sh` for the full set of knobs and prerequisites.

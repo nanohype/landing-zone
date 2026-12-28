@@ -1,17 +1,20 @@
 # Manual end-to-end: provision a real EKS substrate, install the operator,
-# deploy one tenant via GitOps, assert tenant-role conformance + cloudgov, tear
-# it all down.
+# deploy one tenant via GitOps, install a service and an agent from the nanohype
+# catalog, assert that they answer and that the guardrail holds, assert tenant-role
+# conformance + cloudgov, tear it all down.
 #
 # workflow_dispatch ONLY — never scheduled — because each run provisions real,
 # billable AWS. scripts/e2e.sh tears down from an EXIT trap, so a failed step
 # still tears down, and its zero-billable check fails the run on anything left
-# billing. A cancelled run, or one stopped by timeout-minutes, is killed before
-# that teardown can finish: check the account after one.
+# billing. The script fails and tears down by itself in time for timeout-minutes. A
+# cancelled run is killed before that teardown can finish: check the account after
+# one.
 #
 # Requires, on the `e2e` GitHub Environment:
 #   secrets.E2E_AWS_ROLE_ARN — an OIDC role in the target account with rights to
-#                             provision/destroy the substrate + IAM (the operator
-#                             installs via GitOps from ghcr, so no ECR needed).
+#                             provision/destroy the substrate + IAM, and to
+#                             create, push to and delete one ECR repository for
+#                             the catalog apps' images.
 #                             A secret, not a variable: the repository is public,
 #                             and a variable is printed unmasked in the env block
 #                             of every step that reads it. The target account is
@@ -104,8 +107,15 @@ jobs:
     # required reviewers, which is worth having on the one workflow in this repo
     # that provisions billable AWS on a button press.
     environment: e2e
+    # scripts/e2e.sh plans for these 90 minutes (RUN_MINUTES) and keeps the last 32
+    # for its teardown. Change both together.
     timeout-minutes: 90
     steps:
+      # The job's clock starts before the script's, and the timeout counts from here.
+      - name: Note when the job started
+        id: clock
+        run: echo "started_at=$(date +%s)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -206,6 +216,15 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version: "1.27"
+      # The catalog's CLI needs Node 26, and the lock files its apps' images install
+      # from are written with its npm.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26"
+      # The nodes are arm64 and this runner is not.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        with:
+          platforms: arm64
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
 
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6
@@ -222,8 +241,9 @@ jobs:
         run: |
           git config --global url."https://x-access-token:${{ secrets.E2E_GITHUB_TOKEN }}@github.com/".insteadOf "git@github.com:"
 
-      - name: run e2e (provision → tenant → validate → teardown)
+      - name: run e2e (provision → tenant → catalog apps → validate → teardown)
         env:
+          E2E_STARTED_AT: ${{ steps.clock.outputs.started_at }}
           E2E_ACCOUNT_ID: ${{ steps.role.outputs.account_id }}
           E2E_REGION: ${{ inputs.region }}
           E2E_ENV: ${{ inputs.environment }}
