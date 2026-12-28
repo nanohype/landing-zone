@@ -201,7 +201,7 @@ resource "kubernetes_job_v1" "restart_pre_cilium_addons" {
 
         container {
           name    = "kubectl"
-          image   = "docker.io/alpine/k8s:1.37.3"
+          image   = "docker.io/alpine/k8s:1.38.0"
           command = ["sh", "-c"]
           args = [<<-EOT
             set -e
