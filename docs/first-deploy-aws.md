@@ -495,7 +495,9 @@ logging while one exists: a debug run traces the value of a variable, unmasked. 
 
 A single manual command provisions a throwaway substrate, installs the operator,
 deploys a tenant via GitOps, asserts tenant-role + cloudgov conformance, and tears
-everything down. It refuses to start if the credentials are for another account
+everything down. The cloudgov audit covers every Platform on the cluster, so the
+run waits for all of them first, and a failure names what the audit's exit code
+means: 2 for findings, 3 for something it could not check. It refuses to start if the credentials are for another account
 or the cluster already exists, and a refused run destroys no infrastructure. From
 the first apply on, teardown runs from an EXIT trap, so a failing step or Ctrl-C
 still tears down, and a zero-billable check at its end fails the run and names anything left

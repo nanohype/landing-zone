@@ -199,6 +199,46 @@ wait_avail() {
   return 1
 }
 
+# Every Platform that is not Ready, one "<namespace>/<name> <phase>" a line, and
+# nothing once they all are.
+#
+# The tenant is not the only one: eks-gitops installs Platforms through its
+# agent-platform Application (`ops`), which syncs after the operator. One that has
+# not been created yet is in no list of Platforms, so the names that Application
+# declares are held against the ones the cluster has. A read that fails is a line
+# too, because an empty answer means every Platform is Ready.
+platforms_pending() {
+  local declared live
+  declared=$(kubectl -n argocd get application agent-platform -o json 2>/dev/null |
+    jq -r '.status.resources[]? | select(.kind == "Platform") | "\(.namespace)/\(.name)"' 2>/dev/null) || declared=""
+  [ -n "$declared" ] || { echo "argocd/agent-platform lists no Platform yet"; return 0; }
+  live=$(kubectl get platforms.platform.nanohype.dev -A -o json 2>/dev/null |
+    jq -r '.items[] | "\(.metadata.namespace)/\(.metadata.name) \(.status.phase // "<no phase>")"' 2>/dev/null) ||
+    { echo "the cluster's Platforms could not be listed"; return 0; }
+  printf '%s\n' "$declared" | while read -r name; do
+    printf '%s\n' "$live" | grep -qF "$name " || echo "$name <absent>"
+  done
+  printf '%s\n' "$live" | awk 'NF && $2 != "Ready"'
+}
+
+# Wait until every Platform on the cluster is Ready.
+wait_platforms() {
+  local to=$1 start=$SECONDS next=0 elapsed=0 pending=""
+  while [ $((SECONDS - start)) -lt "$to" ]; do
+    pending=$(platforms_pending)
+    [ -z "$pending" ] && return 0
+    elapsed=$((SECONDS - start))
+    if [ "$elapsed" -ge "$next" ]; then
+      echo "  ...${elapsed}s: not Ready yet: $(printf '%s' "$pending" | tr '\n' ',')"
+      next=$((elapsed + 60))
+    fi
+    sleep 10
+  done
+  echo "  not Ready after ${to}s:" >&2
+  printf '%s\n' "$pending" | sed 's/^/    /' >&2
+  return 1
+}
+
 # Dump the tenant pipeline state when the Platform never reaches Ready — pins the
 # cause (ArgoCD didn't apply the commit vs the operator didn't reconcile) before
 # teardown destroys the evidence.
@@ -845,10 +885,26 @@ ACTUAL_BOUNDARY=$(aws iam get-role --role-name "$RN" --query 'Role.PermissionsBo
   die "tenant role $RN boundary is '${ACTUAL_BOUNDARY}', expected '${EXPECTED_BOUNDARY}'"
 echo "  tenant role $RN: bounded by $EXPECTED_BOUNDARY, model scope in force"
 
+# The audit covers every Platform on the cluster, and one that is not Ready is one
+# it could not check: exit 3, whatever the tenant's own state.
+log "WAIT for every Platform on the cluster"
+wait_platforms 600 || { dump_diag; die "not every Platform is Ready, so the audit could not check them all"; }
+echo "  every Platform is Ready"
+
 log "VALIDATE cloudgov platform audit"
 (cd "$CLOUDGOV_DIR" && python3 "$LZ_DIR/scripts/deadline.py" 300 go build -o "$WORK/cloudgov" .)
-"$WORK/cloudgov" platform audit --fail-on HIGH || die "cloudgov reported CRITICAL/HIGH findings"
-echo "  cloudgov: no CRITICAL/HIGH findings"
+# cloudgov's exit codes with --fail-on set (its cmd/gate.go). Findings win over an
+# incomplete audit, so a 2 can hide observations it also could not make; it lists
+# those above under "incomplete".
+audit_rc=0
+"$WORK/cloudgov" platform audit --fail-on HIGH || audit_rc=$?
+case "$audit_rc" in
+  0) echo "  cloudgov exit 0: everything was checked, no CRITICAL/HIGH findings" ;;
+  1) die "cloudgov exit 1: the audit itself failed, so it says nothing about the Platforms" ;;
+  2) die "cloudgov exit 2: CRITICAL/HIGH findings (listed above)" ;;
+  3) die "cloudgov exit 3: no CRITICAL/HIGH findings, but it could not check everything (listed above under 'incomplete')" ;;
+  *) die "cloudgov exit $audit_rc: not a code it documents, so the audit did not finish" ;;
+esac
 
 RESULT="PASSED"
 log "ALL GATES PASSED — tearing down"
