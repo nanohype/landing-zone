@@ -190,7 +190,7 @@ jobs:
 
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
-          tofu_version: "1.13.11"
+          tofu_version: "1.13.14"
       # The same version ci.yml validates every leaf against. It was 0.99.4 here
       # while ci.yml pinned 1.0.8 — and the `run-all` to `run --all` CLI change
       # straddles that boundary, so this workflow, the only one that spends real
@@ -215,7 +215,7 @@ jobs:
           TERRAGRUNT_VERSION: "1.2.4"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: "1.27"
+          go-version: "1.28"
       # The catalog's CLI needs Node 26, and the lock files its apps' images install
       # from are written with its npm.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
